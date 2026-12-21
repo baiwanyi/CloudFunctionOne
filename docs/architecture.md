@@ -6,7 +6,7 @@
 ## 目录结构
 
 ```
-cloudbaseone/
+cloudfunctionone/
 ├── cloudfunctions/               # 各云函数（目录约定与新增步骤见下文「云函数规范」）
 │   ├── health/                   # 健康检查：index.ts + function.config.ts（http 触发生成 Web 入口）
 │   └── cloudbase/                # 统一函数：设备鉴权、配对码签发、云开发信息（Web 形态 + 单条 WEB_SCF 路由）

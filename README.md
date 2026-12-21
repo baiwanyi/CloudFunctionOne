@@ -1,11 +1,11 @@
-# CloudBaseONE
+# CloudFunctionOne
 
 腾讯云开发云函数框架：把中间件接线、事件适配、响应包络、错误归一、打包、产物自检与部署收敛为 `cbf` 命令链。开发者主要维护 `cloudfunctions/` 下的函数目录与配置，框架自带函数随包分发、不再复制。
 
 ## 目录
 
 ```
-cloudbaseone/
+cloudfunctionone/
 ├── packages/
 │   ├── runtime/src/       # 零依赖运行时（编排层 + 中间件 + 定时调度 + 跨函数契约），构建时内联
 │   ├── device-auth/src/   # 设备鉴权域（配对、会话、验签、授权）

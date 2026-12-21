@@ -1,4 +1,4 @@
-# 微信小程序域包（`cloudbaseone/wechat-mini`）
+# 微信小程序域包（`cloudfunctionone/wechat-mini`）
 
 微信小程序服务端接口源码包：能力白名单、固定官方域名的 HTTP 客户端、错误归一与 access_token 管理。零第三方运行时依赖，错误类型、错误码归一与令牌策略复用 `packages/wechat-mp`。
 
@@ -11,7 +11,7 @@ import {
     createAccessTokenManager,
     createMiniWechatClient,
     WechatApiError,
-} from 'cloudbaseone/wechat-mini'
+} from 'cloudfunctionone/wechat-mini'
 ```
 
 函数内按相对路径导入：`packages/wechat-mini/src`。

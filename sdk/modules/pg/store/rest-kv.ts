@@ -1,8 +1,8 @@
 /**
  * PostgreSQL PostgREST 持久化 Store：经 app.rdb().rpc() 调用数据库函数完成原子 KV 操作。
  * 复用约定：与 createPgKvStore 返回同一 PgKvStore 契约，幂等/熔断/配额/锁定/令牌/限流适配器直接复用；
- * RPC 函数由迁移 SQL 创建（scripts/pg/migrations/20261217130000_cloudbaseone_kv_rpc.sql），
- * 非 void 返回统一包装为 jsonb 对象（20261217140000_cloudbaseone_kv_rpc_wrap.sql）。
+ * RPC 函数由迁移 SQL 创建（scripts/pg/migrations/20261217130000_cloudfunctionone_kv_rpc.sql），
+ * 非 void 返回统一包装为 jsonb 对象（20261217140000_cloudfunctionone_kv_rpc_wrap.sql）。
  * 关键约束：参数名与数据库函数完全一致，全部经 RPC JSON 参数传递不拼接 SQL；数据形态严格收窄，
  * 非预期响应抛 CloudBaseSdkError；官方客户端会把 false/0/null 标量归一为 {}，因此必须读取包装字段；
  * 云函数内优先用 createCloudBasePgRestRpc(app) 接入（个人版无 pg 直连）。

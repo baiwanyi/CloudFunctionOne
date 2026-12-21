@@ -1,4 +1,4 @@
--- cloudbaseone KV RPC 响应包装迁移。
+-- cloudfunctionone KV RPC 响应包装迁移。
 -- 原因：官方 app.rdb().rpc() 会把 false / 0 / null 等 falsy 标量响应归一为空对象 {}，
 -- 与真实空对象无法区分；这里将非 void 函数改为返回 jsonb 包装对象：
 --   cb_kv_get            -> {"data": <jsonb|null>}
@@ -32,7 +32,7 @@ DECLARE
     v_data jsonb;
 BEGIN
     SELECT data INTO v_data
-    FROM public.cloudbaseone_kv kv
+    FROM public.cloudfunctionone_kv kv
     WHERE kv.namespace = p_namespace AND kv.id = p_id
       AND (kv.expire_at IS NULL OR kv.expire_at > v_now);
     IF NOT FOUND THEN
@@ -51,7 +51,7 @@ AS $function$
 DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
 BEGIN
-    INSERT INTO public.cloudbaseone_kv AS kv (namespace, id, data, expire_at, updated_at)
+    INSERT INTO public.cloudfunctionone_kv AS kv (namespace, id, data, expire_at, updated_at)
     VALUES (p_namespace, p_id, p_data, p_expire_at, v_now)
     ON CONFLICT (namespace, id) DO UPDATE
     SET data = EXCLUDED.data, expire_at = EXCLUDED.expire_at, updated_at = EXCLUDED.updated_at
@@ -72,7 +72,7 @@ DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_count integer;
 BEGIN
-    UPDATE public.cloudbaseone_kv AS kv
+    UPDATE public.cloudfunctionone_kv AS kv
     SET data = kv.data || p_patch,
         updated_at = v_now,
         expire_at = CASE WHEN p_set_expire THEN p_expire_at ELSE kv.expire_at END
@@ -95,7 +95,7 @@ DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_count integer;
 BEGIN
-    UPDATE public.cloudbaseone_kv AS kv
+    UPDATE public.cloudfunctionone_kv AS kv
     SET data = kv.data || p_patch,
         updated_at = v_now,
         expire_at = CASE WHEN p_set_expire THEN p_expire_at ELSE kv.expire_at END
@@ -135,7 +135,7 @@ DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_count integer;
 BEGIN
-    UPDATE public.cloudbaseone_kv AS kv
+    UPDATE public.cloudfunctionone_kv AS kv
     SET data = kv.data || p_patch,
         updated_at = v_now,
         expire_at = CASE WHEN p_set_expire THEN p_expire_at ELSE kv.expire_at END
@@ -160,7 +160,7 @@ DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_count integer;
 BEGIN
-    UPDATE public.cloudbaseone_kv AS kv
+    UPDATE public.cloudfunctionone_kv AS kv
     SET data = kv.data || p_patch,
         updated_at = v_now,
         expire_at = CASE WHEN p_set_expire THEN p_expire_at ELSE kv.expire_at END
@@ -185,7 +185,7 @@ DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_count integer;
 BEGIN
-    UPDATE public.cloudbaseone_kv AS kv
+    UPDATE public.cloudfunctionone_kv AS kv
     SET data = jsonb_set(kv.data, ARRAY[p_field], to_jsonb((kv.data ->> p_field)::numeric + p_delta)),
         updated_at = v_now
     WHERE kv.namespace = p_namespace AND kv.id = p_id
@@ -207,7 +207,7 @@ DECLARE
     v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_count integer;
 BEGIN
-    UPDATE public.cloudbaseone_kv AS kv
+    UPDATE public.cloudfunctionone_kv AS kv
     SET data = jsonb_set(kv.data, ARRAY[p_field], to_jsonb((kv.data ->> p_field)::numeric - 1)),
         updated_at = v_now
     WHERE kv.namespace = p_namespace AND kv.id = p_id
@@ -228,7 +228,7 @@ AS $function$
 DECLARE
     v_count integer;
 BEGIN
-    DELETE FROM public.cloudbaseone_kv
+    DELETE FROM public.cloudfunctionone_kv
     WHERE namespace = p_namespace AND id = p_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     RETURN jsonb_build_object('count', v_count);
@@ -244,7 +244,7 @@ AS $function$
 DECLARE
     v_count integer;
 BEGIN
-    DELETE FROM public.cloudbaseone_kv AS kv
+    DELETE FROM public.cloudfunctionone_kv AS kv
     WHERE kv.namespace = p_namespace AND kv.id = p_id
       AND kv.data @> p_condition;
     GET DIAGNOSTICS v_count = ROW_COUNT;
@@ -265,9 +265,9 @@ BEGIN
     IF p_limit IS NULL OR p_limit <= 0 THEN
         RAISE EXCEPTION 'limit 必须是正整数';
     END IF;
-    DELETE FROM public.cloudbaseone_kv
+    DELETE FROM public.cloudfunctionone_kv
     WHERE ctid IN (
-        SELECT ctid FROM public.cloudbaseone_kv
+        SELECT ctid FROM public.cloudfunctionone_kv
         WHERE expire_at IS NOT NULL AND expire_at <= v_now
         LIMIT p_limit
     );

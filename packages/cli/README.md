@@ -1,4 +1,4 @@
-# CloudBaseone CLI
+# CloudFunctionOne CLI
 
 云函数开发命令行，单一入口 `cbf`（`bin` 指向 `src/index.mjs`，Node ≥ 20）。
 把构建、自检、门禁、部署、本地调试、冒烟、契约生成与云端清理收敛到一套命令。

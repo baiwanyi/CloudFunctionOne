@@ -84,7 +84,7 @@ function readData(value: unknown): Record<string, unknown> {
 
 /**
  * 生成建表与清理索引 SQL：由迁移或初始化流程执行，Store 运行时不做 DDL。
- * @param table 表名，缺省 cloudbaseone_kv；含 schema 时仅索引名取末段
+ * @param table 表名，缺省 cloudfunctionone_kv；含 schema 时仅索引名取末段
  * @returns 建表与索引语句列表
  */
 export function buildPgKvSchemaSql(table = DEFAULT_PG_KV_TABLE): readonly string[] {

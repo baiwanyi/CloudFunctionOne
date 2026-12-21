@@ -1,4 +1,4 @@
-# CloudBase 管理面能力包（`cloudbaseone/admin-api`）
+# CloudBase 管理面能力包（`cloudfunctionone/admin-api`）
 
 CloudBase 管理 API 与云开发用量聚合的源码包：TC3 签名调用、环境/套餐/资源点用量查询、缓存与熔断编排。零第三方运行时依赖，仅依赖 Node 内置 `node:crypto` 与全局 `fetch`。
 
@@ -7,7 +7,7 @@ CloudBase 管理 API 与云开发用量聚合的源码包：TC3 签名调用、�
 ## 接入方式
 
 ```ts
-import { callTcbApi, createUsageCircuitBreaker, createUsageService } from 'cloudbaseone/admin-api'
+import { callTcbApi, createUsageCircuitBreaker, createUsageService } from 'cloudfunctionone/admin-api'
 ```
 
 函数内按相对路径导入：`packages/admin-api/src`。

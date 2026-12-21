@@ -1,9 +1,9 @@
 ---
-name: cloudbaseone-skill
-description: CloudBaseONE 仓库的云函数模板管理技能，覆盖模板注册表维护、脚手架生成、注册表一致性校验与新增云函数的标准流程。当需要新增云函数、新增或修改模板、登记模板元数据、排查 `cbf template validate` 报错、确认模板触发方式与结构约定，或询问「云函数怎么建」「模板在哪」「scaffold 怎么用」时使用。不适用于只修改已有函数业务逻辑的场景。
+name: cloudfunctionone-skill
+description: CloudFunctionOne 仓库的云函数模板管理技能，覆盖模板注册表维护、脚手架生成、注册表一致性校验与新增云函数的标准流程。当需要新增云函数、新增或修改模板、登记模板元数据、排查 `cbf template validate` 报错、确认模板触发方式与结构约定，或询问「云函数怎么建」「模板在哪」「scaffold 怎么用」时使用。不适用于只修改已有函数业务逻辑的场景。
 ---
 
-# CloudBaseONE 云函数模板技能
+# CloudFunctionOne 云函数模板技能
 
 把「新增一个云函数」固化为注册表驱动的生成流程：模板本体在磁盘、元数据在 `skills/templates/registry.json`、生成与校验共用 `scripts/template/template.mjs`。注册表与磁盘必须保持一致，`check:standards` 的「模板注册表」与「模板规范」两项负责守门。
 
@@ -21,7 +21,7 @@ description: CloudBaseONE 仓库的云函数模板管理技能，覆盖模板注
 本仓库是单包根工程，根即项目根；不存在 `cloudbase/` 子目录，也不要使用 `pnpm --dir cloudbase`。
 
 ```
-cloudbaseone/
+cloudfunctionone/
 ├── skills/
 │   ├── SKILL.md                   # 本文件：模板规范与操作方式
 │   └── templates/

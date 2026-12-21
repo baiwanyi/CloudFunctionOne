@@ -6,8 +6,8 @@
 
 | 入口 | 导出路径 | 运行环境 | 内容 |
 |---|---|---|---|
-| 主入口 | `cloudbaseone/sdk` | 浏览器 / Node | 内核、数据库门面、薄适配函数、官方类型转出 |
-| PG 入口 | `cloudbaseone/sdk/pg` | 仅 Node | PostgreSQL 直连、连接池、SQL 构造、错误体系 |
+| 主入口 | `cloudfunctionone/sdk` | 浏览器 / Node | 内核、数据库门面、薄适配函数、官方类型转出 |
+| PG 入口 | `cloudfunctionone/sdk/pg` | 仅 Node | PostgreSQL 直连、连接池、SQL 构造、错误体系 |
 
 PG 能力刻意不进主入口，避免浏览器产物拉入 `pg` 驱动。
 
@@ -16,7 +16,7 @@ PG 能力刻意不进主入口，避免浏览器产物拉入 `pg` 驱动。
 ## 1. 应用实例（CloudBaseApp）
 
 ```ts
-import { CloudBaseApp } from 'cloudbaseone/sdk'
+import { CloudBaseApp } from 'cloudfunctionone/sdk'
 
 const app = CloudBaseApp.getInstance({
     env: 'your-env-id',
@@ -64,7 +64,7 @@ const app = CloudBaseApp.getInstance({
 ## 2. 文档数据库（DatabaseService）
 
 ```ts
-import { DatabaseService } from 'cloudbaseone/sdk'
+import { DatabaseService } from 'cloudfunctionone/sdk'
 
 const db = new DatabaseService(app)
 await db.createCollection('notes')
@@ -155,7 +155,7 @@ await db.collection('notes').doc('id').update({ status: 'done' })
 
 ### 校验工具
 
-从 `cloudbaseone/sdk` 直接导入：`validateCollectionName(name)`、`validateDocId(id)`、`validateFilter(filter)`、`validateAggregateStructure(value)`、`validateWriteData(data, { allowId? })`、`validateProjection(projection)`、`validateOrderBy(field)`、`sanitizeLimit(limit)`、`sanitizeSkip(skip)`。全部为纯函数，校验失败抛 `CloudBaseSdkError`。
+从 `cloudfunctionone/sdk` 直接导入：`validateCollectionName(name)`、`validateDocId(id)`、`validateFilter(filter)`、`validateAggregateStructure(value)`、`validateWriteData(data, { allowId? })`、`validateProjection(projection)`、`validateOrderBy(field)`、`sanitizeLimit(limit)`、`sanitizeSkip(skip)`。全部为纯函数，校验失败抛 `CloudBaseSdkError`。
 
 ---
 
@@ -170,7 +170,7 @@ await db.collection('notes').doc('id').update({ status: 'done' })
 仅 `wx.cloud.callFunction` 等注入 `WX_*` 上下文的调用有效；不读取密钥类变量、不写日志。业务在 `createScope(seed, runtimeContext)` 中调用它把身份写入作用域：
 
 ```ts
-import { getWechatMiniContext } from 'cloudbaseone/sdk'
+import { getWechatMiniContext } from 'cloudfunctionone/sdk'
 
 createScope: (seed, runtimeContext) => ({
     ...createBaseScope(seed),
@@ -231,7 +231,7 @@ createScope: (seed, runtimeContext) => ({
 对上传、显示、删除的完整流程封装，内置 base64 头部与魔数校验、图片样式编译、权限判定与结果归一。
 
 ```ts
-import { StorageService } from 'cloudbaseone/sdk'
+import { StorageService } from 'cloudfunctionone/sdk'
 
 const storage = new StorageService(app, {
     pathPrefix: 'uploads',
@@ -345,7 +345,7 @@ import {
     adaptSession, toOfficialSession,
     validateUploadPolicy, validatePresignExpiry,
     sanitizeFunctionOptions, validateConnectorMethod,
-} from 'cloudbaseone/sdk'
+} from 'cloudfunctionone/sdk'
 
 const session = adaptSession(await app.getAuth().getSession())
 await app.getAuth().setSession(toOfficialSession({ accessToken: 'at', refreshToken: 'rt' }))
@@ -373,7 +373,7 @@ await app.apis['myConnector'][method]({ params: { id: 1 } })
 ## 6. PostgreSQL 直连（Node 专用）
 
 ```ts
-import { PgSdk, sql, withPg } from 'cloudbaseone/sdk/pg'
+import { PgSdk, sql, withPg } from 'cloudfunctionone/sdk/pg'
 
 const pg = PgSdk.create({
     host: 'db.example.com', port: 5432, user: 'app',
@@ -453,7 +453,7 @@ await withPg(config, async (client) => client.queryValue<number>(sql`select coun
 
 ### 持久化 Store（`pg/store`）
 
-单表 `cloudbaseone_kv`（默认，可选 `table`）承载命名空间键值：`namespace + id` 复合主键、`data JSONB`、`expire_at BIGINT`（毫秒）、`updated_at BIGINT`。过期记录在读取与条件更新时视为不存在，`insert` 可接管过期记录，正确性不依赖清理任务。
+单表 `cloudfunctionone_kv`（默认，可选 `table`）承载命名空间键值：`namespace + id` 复合主键、`data JSONB`、`expire_at BIGINT`（毫秒）、`updated_at BIGINT`。过期记录在读取与条件更新时视为不存在，`insert` 可接管过期记录，正确性不依赖清理任务。
 
 | 接口 | 说明 |
 |---|---|
@@ -479,7 +479,7 @@ await withPg(config, async (client) => client.queryValue<number>(sql`select coun
 | `createCloudBasePgRestRpc(app)` | 用 `CloudBaseApp` 的官方 `app.raw.rdb().rpc(fn, params)` 构造 RPC 端口 |
 | `createCloudBasePgRestKvStore(app)` | 组合前两者，云函数内直接取得 `PgKvStore` |
 
-RPC 函数（`cb_kv_get`/`set`/`insert`/`update`/`update_where`/`replace_where`/`update_where_lt`/`update_where_gt`/`inc`/`inc_where_less`/`dec_if_exists`/`remove`/`remove_where`/`remove_expired`）由迁移 SQL 创建（`scripts/pg/migrations/20261217130000_cloudbaseone_kv_rpc.sql` 与 `20261217140000_cloudbaseone_kv_rpc_wrap.sql`）：SECURITY DEFINER、固定 `search_path`、表启用 RLS，仅授予 `service_role` 执行权限。
+RPC 函数（`cb_kv_get`/`set`/`insert`/`update`/`update_where`/`replace_where`/`update_where_lt`/`update_where_gt`/`inc`/`inc_where_less`/`dec_if_exists`/`remove`/`remove_where`/`remove_expired`）由迁移 SQL 创建（`scripts/pg/migrations/20261217130000_cloudfunctionone_kv_rpc.sql` 与 `20261217140000_cloudfunctionone_kv_rpc_wrap.sql`）：SECURITY DEFINER、固定 `search_path`、表启用 RLS，仅授予 `service_role` 执行权限。
 
 官方 `app.rdb().rpc()` 会把 `false`/`0`/`null` 等 falsy 标量响应归一为 `{}`，无法与真实空对象区分；包装迁移将非 void 函数统一改为返回 jsonb 包装对象：`cb_kv_get` → `{"data": ...}`、`insert` → `{"inserted": bool}`、`replace_where` → `{"replaced": bool}`、计数函数 → `{"count": int}`；`set`/`inc` 保持 void（HTTP 204）。`createPgRestKvStore` 按包装字段解包，非预期形态抛 `PG_REST_RESPONSE_INVALID`。
 
@@ -515,7 +515,7 @@ import type {
     ICloudbaseConfig, ICloudbase, CloudbaseClient,
     AuthCapability, DatabaseCapability, FunctionsCapability,
     StorageCapability, RealtimeCapability,
-} from 'cloudbaseone/sdk'
+} from 'cloudfunctionone/sdk'
 ```
 
 ---

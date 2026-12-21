@@ -1,4 +1,4 @@
-# AI 封装包（`cloudbaseone/ai`）
+# AI 封装包（`cloudfunctionone/ai`）
 
 在官方 `@cloudbase/js-sdk` 的 `app.ai()` 之上提供业务级封装：文本生成、结构化 JSON 生成、流式生成、统一超时、错误归一、主备模型回退与模型可用性预检。零第三方依赖，仅依赖官方 SDK 实例与管理面 API 包。
 
@@ -7,8 +7,8 @@
 ## 接入方式
 
 ```ts
-import { CloudBaseApp } from 'cloudbaseone/sdk'
-import { createAiServiceFromOfficial, checkAiModelAvailability } from 'cloudbaseone/ai'
+import { CloudBaseApp } from 'cloudfunctionone/sdk'
+import { createAiServiceFromOfficial, checkAiModelAvailability } from 'cloudfunctionone/ai'
 
 const app = CloudBaseApp.getInstance({ env, region, secretId, secretKey })
 const ai = createAiServiceFromOfficial(app.raw.ai())
@@ -46,7 +46,7 @@ const { text, model, usage } = await ai.generateText({
 ## 预检与计费
 
 - 命令行：`cbf ai check [--provider <name>] [--model <id>]`，需要 `.env` 中 `CLOUDBASE_ENV_ID`、`CLOUDBASE_SECRET_ID`、`CLOUDBASE_SECRET_KEY`（可选 `CLOUDBASE_REGION`、`CLOUDBASE_SECRET_TOKEN`）；模型不可用时退出码 4。
-- 资源点/账单用量与 AI 成本预算使用 `packages/admin-api` 的 `createUsageService`（`cloudbaseone/admin-api`），返回环境套餐与资源点余量；本包不重复实现用量聚合。
+- 资源点/账单用量与 AI 成本预算使用 `packages/admin-api` 的 `createUsageService`（`cloudfunctionone/admin-api`），返回环境套餐与资源点余量；本包不重复实现用量聚合。
 - 上游 `DescribeEnvPostpayPackage` 预检未纳入本包（动作与参数未在本仓库或本地 CLI 中确认），留待真机核对后补充。
 
 ## 约束

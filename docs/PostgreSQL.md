@@ -375,7 +375,7 @@ pnpm --dir cloudbase run typecheck
 `sdk/modules/pg/store` 提供基于单表 JSONB 的命名空间键值 Store，供中间件的幂等/熔断/配额、设备失败锁定、小程序令牌与定时任务调度直接复用。建表语句由 `buildPgKvSchemaSql()` 生成，由迁移流程执行（Store 运行时不做 DDL）：
 
 ```sql
-CREATE TABLE IF NOT EXISTS "cloudbaseone_kv" (
+CREATE TABLE IF NOT EXISTS "cloudfunctionone_kv" (
     namespace TEXT NOT NULL,
     id TEXT NOT NULL,
     data JSONB NOT NULL,
@@ -383,12 +383,12 @@ CREATE TABLE IF NOT EXISTS "cloudbaseone_kv" (
     updated_at BIGINT NOT NULL,
     PRIMARY KEY (namespace, id)
 );
-CREATE INDEX IF NOT EXISTS "cloudbaseone_kv_expire_idx"
-    ON "cloudbaseone_kv" (expire_at) WHERE expire_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS "cloudfunctionone_kv_expire_idx"
+    ON "cloudfunctionone_kv" (expire_at) WHERE expire_at IS NOT NULL;
 ```
 
 ```ts
-import { createPgKvStore, createPgQuotaStore, createPgTaskLockStore } from 'cloudbaseone/sdk/pg'
+import { createPgKvStore, createPgQuotaStore, createPgTaskLockStore } from 'cloudfunctionone/sdk/pg'
 
 const kv = createPgKvStore({ executor: pg })
 const quotaStore = createPgQuotaStore(kv, 'quota')
@@ -410,7 +410,7 @@ const taskLockStore = createPgTaskLockStore(kv, 'scheduler')
 - 本地校验：`cbf pg check [--dir <path>]`（CI 门禁，问题退出码 4）与 `cbf pg list [--dir <path>]`（清单）；校验文件名规范、UTC 时间戳合法性、版本唯一与 SQL 非空，隐藏文件与子目录忽略。
 - 云函数内访问 CloudBase PG 的官方路径为 `app.rdb()`（PostgREST，内网网关 `/v1/rdb/rest`，`from(table)` / `rpc(fn, params)`）；个人版 PG 环境不提供 TCP 直连（云函数无 `PG_DSN`/`DATABASE_URL`）。`sdk/pg` 的 `PgSdk` 直连仅适用于具备 TCP 连接串的环境；框架 KV 持久化 Store 的云函数可用实现见 `createPgRestKvStore` / `createCloudBasePgRestRpc`（见 `sdk/README.md`）。
 - 框架 KV 表与 RPC 函数的建表迁移 SQL 位于 `scripts/pg/migrations/`，可复制到消费端 `cloudbase/migrations/` 后经 `applyMigration` 应用。
-- 官方 `app.rdb().rpc()` 会把 `false`/`0`/`null` 等 falsy 标量响应归一为 `{}`，与真实空对象无法区分；因此 `20261217130000_cloudbaseone_kv_rpc.sql` 创建 RPC 后，由 `20261217140000_cloudbaseone_kv_rpc_wrap.sql` 将非 void 函数改为返回 jsonb 包装对象（`data`/`inserted`/`replaced`/`count`，`set`/`inc` 保持 void）。`createPgRestKvStore` 与 `createCloudBasePgRestRpc` 已按包装字段解包。
+- 官方 `app.rdb().rpc()` 会把 `false`/`0`/`null` 等 falsy 标量响应归一为 `{}`，与真实空对象无法区分；因此 `20261217130000_cloudfunctionone_kv_rpc.sql` 创建 RPC 后，由 `20261217140000_cloudfunctionone_kv_rpc_wrap.sql` 将非 void 函数改为返回 jsonb 包装对象（`data`/`inserted`/`replaced`/`count`，`set`/`inc` 保持 void）。`createPgRestKvStore` 与 `createCloudBasePgRestRpc` 已按包装字段解包。
 
 ## 11. 数据库定时调用云函数（pg_cron + tencentdb_scf）
 

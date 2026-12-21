@@ -9,7 +9,7 @@
 import type { PgQueryParams, PgRow } from '../types'
 
 /** 默认 kv 表名 */
-export const DEFAULT_PG_KV_TABLE = 'cloudbaseone_kv'
+export const DEFAULT_PG_KV_TABLE = 'cloudfunctionone_kv'
 
 /** 状态表释放：执行器端口只需要参数化查询，PgSdk / 事务上下文均结构兼容 */
 export interface PgStoreExecutor {
