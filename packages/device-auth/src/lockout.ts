@@ -3,8 +3,10 @@
  * 复用约定：窗口重置用条件更新、达阈值用条件自增，阈值与时长由调用方注入。
  * 关键约束：达阈值须由「条件自增返回 0」判定；窗口重置同步刷新 expireAt 防止 TTL 提前清文档；
  * 读失败按未锁定放行（fail-open），HMAC 与配对码熵是主防线；
- * 成功路径仅清除不高于快照值的失败计数，避免抹掉并发新增的失败。
+ * 成功路径仅清除不高于快照值的失败计数，避免抹掉并发新增的失败；
+ * 文档主键经摘要规范化，不把冒号等非法字符拼进 CloudBase 文档 ID。
  */
+import { sha256Hex } from './crypto'
 import type { LockoutState, LockoutStore } from './types'
 
 /** 失败锁定选项 */
@@ -34,9 +36,9 @@ export interface FailureLockout {
     readonly clearIfFailCountAtMost: (key: string, maxFailCount: number) => Promise<void>
 }
 
-/** 锁定文档主键：命名空间与业务键拼接，避免不同用途共用计数 */
+/** 锁定文档主键：命名空间与业务键摘要后拼接，避免不同用途共用计数并消除冒号等非法字符 */
 function recordId(namespace: string, key: string): string {
-    return `lock:${namespace}:${key}`
+    return `lock-${sha256Hex(`${namespace}:${key}`)}`
 }
 
 /** 创建失败锁定状态机 */

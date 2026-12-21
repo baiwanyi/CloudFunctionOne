@@ -109,6 +109,22 @@ describe('固定窗口判限', () => {
 
         expect(table).toEqual([CLOUDBASE_COLLECTIONS.rateLimits])
     })
+
+    it('窗口文档主键不含冒号等非法字符', async () => {
+        const ids: string[] = []
+        const store: WindowLimitStore = {
+            insertDoc: (_collection, id, _value): Promise<boolean> => {
+                ids.push(id)
+                return Promise.resolve(true)
+            },
+            incWhereLessThan: (): Promise<number> => Promise.resolve(1),
+        }
+
+        await consumeWindow(store, 'qps:dev-7', 1, 1000)
+
+        expect(ids).toHaveLength(1)
+        expect(ids[0]).toMatch(/^[A-Za-z0-9_-]+$/u)
+    })
 })
 
 describe('失败锁定', () => {

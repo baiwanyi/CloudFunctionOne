@@ -12,7 +12,7 @@ import {
 } from '../../packages/runtime/src/middleware'
 import { runPipeline } from '../../packages/runtime/src/core/pipeline'
 import { createRouteTable } from '../../packages/runtime/src/core/router'
-import { canonicalJson } from '../../packages/runtime/src/middleware/security/crypto'
+import { canonicalJson, sha256Hex } from '../../packages/runtime/src/middleware/security/crypto'
 import { inspectJsonShape } from '../../packages/runtime/src/middleware/http/json'
 import { renderResponse } from '../../packages/runtime/src/middleware/http/response'
 import { sanitizeText } from '../../packages/runtime/src/middleware/security/sanitize'
@@ -194,15 +194,16 @@ describe('失败锁定窗口', () => {
             windowMs: 1000,
             lockMs: 5000,
         })
-        // 预置一个已过期的窗口与过期时间，触发重置路径
-        docs.set('lock:test:k', {
+        // 预置一个已过期的窗口与过期时间，触发重置路径；主键须与规范化后的文档 ID 一致
+        const docId = `lock-${sha256Hex('test:k')}`
+        docs.set(docId, {
             failCount: 3,
             windowStart: Date.now() - 5_000,
             expireAt: Date.now() + 10,
             lockedUntil: 0,
         })
         await lockout.noteFailure('k')
-        const record = docs.get('lock:test:k')
+        const record = docs.get(docId)
         expect(record?.['failCount']).toBe(1)
         // expireAt 必须被刷新到新窗口终点，而不是保留即将到期的旧值
         expect(typeof record?.['expireAt']).toBe('number')

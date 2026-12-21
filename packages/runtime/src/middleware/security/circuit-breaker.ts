@@ -23,6 +23,17 @@ export interface CircuitRecord {
     readonly updatedAt: number
 }
 
+/** 熔断打开错误：由调用方的 circuitOpen 回调构造，供上层区分「熔断打开」与「存储读写异常」 */
+export class CircuitOpenError extends Error {
+    public readonly retryAfterSeconds: number
+
+    public constructor(retryAfterSeconds: number) {
+        super(`上游熔断中，${String(retryAfterSeconds)} 秒后重试`)
+        this.name = 'CircuitOpenError'
+        this.retryAfterSeconds = retryAfterSeconds
+    }
+}
+
 /** 失败分类：由业务决定某次失败是否计入熔断 */
 export type CircuitFailureKind = 'permission' | 'quota' | 'network' | 'business'
 

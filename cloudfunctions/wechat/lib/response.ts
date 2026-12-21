@@ -12,10 +12,11 @@ import {
 } from '../../../packages/runtime/src/shared/envelope'
 import { WechatApiError } from '../../../packages/wechat-mp/src'
 
-/** 参与计时的作用域：startMono 由作用域工厂记录 */
+/** 参与计时的作用域：startMono 由作用域工厂记录；retryAfterSeconds 由错误归一回填供响应头读取 */
 export interface TimedScope extends RequestScopeBase {
     readonly startMono: number
     action: string
+    retryAfterSeconds: number | null
 }
 
 /** 原始内容载荷：微信回调与二进制下载使用，交由入口的 render 钩子渲染 */
@@ -114,6 +115,10 @@ export function normalizeRouteError(
     internalMessage: string,
 ): NormalizedFailure<WechatPayload> {
     if (WechatRequestError.is(error)) {
+        // 仅可重试错误携带重试秒数，回填作用域供 resolveResponseHeaders 输出 Retry-After
+        scope.retryAfterSeconds = error.retryable && typeof error.retryAfterSeconds === 'number'
+            ? error.retryAfterSeconds
+            : null
         return { status: error.status, payload: failResponse(scope.requestId, error.code, error.message) }
     }
     if (error instanceof HttpInputError) {

@@ -6,8 +6,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import { main } from '../../cloudfunctions/wechat/index'
+import { WechatRequestError, normalizeRouteError } from '../../cloudfunctions/wechat/lib/response'
 import type { HttpResponse } from '../../packages/runtime/src/middleware/http/types'
 import type { FunctionResponse } from '../../packages/runtime/src/shared/envelope'
+import type { TimedScope } from '../../cloudfunctions/wechat/lib/response'
 
 /** 从响应体读取四字段包络 */
 function readEnvelope(response: HttpResponse): FunctionResponse<Record<string, unknown>> {
@@ -70,5 +72,37 @@ describe('公众号函数入口', () => {
         const preflight = await main({ httpMethod: 'OPTIONS', path: '/wechat/admin/accounts', headers: {} })
         expect(preflight.statusCode).toBe(204)
         expect(preflight.body).toBe('')
+    })
+})
+
+describe('限流重试秒数回填', () => {
+    const makeScope = (): TimedScope => ({
+        requestId: 'req-1',
+        startedAt: 0,
+        clientIp: null,
+        bodyBytes: 0,
+        bodyDigest: '',
+        startMono: 0,
+        action: 'wechat/admin',
+        retryAfterSeconds: null,
+    })
+
+    it('可重试错误回填重试秒数，供 Retry-After 头读取', () => {
+        const scope = makeScope()
+        const failure = normalizeRouteError(
+            new WechatRequestError(429, 'RATE_LIMITED', '请求频繁', true, 7),
+            scope,
+            '内部错误',
+        )
+
+        expect(failure.status).toBe(429)
+        expect(scope.retryAfterSeconds).toBe(7)
+    })
+
+    it('不可重试错误不回填重试秒数', () => {
+        const scope = makeScope()
+        normalizeRouteError(new WechatRequestError(400, 'BAD_REQUEST', '参数错误'), scope, '内部错误')
+
+        expect(scope.retryAfterSeconds).toBeNull()
     })
 })

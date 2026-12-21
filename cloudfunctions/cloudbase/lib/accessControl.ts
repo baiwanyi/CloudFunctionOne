@@ -3,7 +3,7 @@
  * 复用约定：读写复用 lib/store 的 CloudbaseStore 原语，配置单与规则项共用 CLOUDBASE_COLLECTIONS.accessRules；
  * 地址规范化与 HMAC 摘要复用 middleware 的 normalizeIp / sha256Hex，索引键取规范化值的摘要。
  * 关键约束：白名单模式只放行命中项、黑名单模式只拒绝命中项；规则读取失败一律 fail-open 放行，
- * 避免数据库抖动把合法用户锁在门外；规则值只存规范化 IP 或 CIDR，不存任何客户端可控原文。
+ * 避免数据库抖动把合法用户锁在门外，但须记录可观测日志；规则值只存规范化 IP 或 CIDR，不存任何客户端可控原文。
  */
 import { ACCESS_CONTROL_CONFIG_ID, CLOUDBASE_COLLECTIONS } from './constants'
 import { getStore } from './store'
@@ -90,7 +90,9 @@ export async function readAccessSnapshot(): Promise<AccessSnapshot> {
         const snapshot: AccessSnapshot = { ...config, rules }
         snapshotCache.set(SNAPSHOT_CACHE_KEY, snapshot)
         return snapshot
-    } catch {
+    } catch (error) {
+        // fail-open 是刻意设计，但数据库抖动会让白名单静默失效，必须留下可观测日志
+        console.error('[access-control] 规则读取失败，本次按 fail-open 放行', error)
         if (cached.stale !== null) return cached.stale
         return defaultSnapshot()
     }

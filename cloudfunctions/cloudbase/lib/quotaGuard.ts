@@ -4,7 +4,8 @@
  * 存储复用 lib/store 的条件自增与条件自减原语，使判限扣减与失败回滚各在一条语句内完成。
  * 关键约束：按调用次数计费（失败重试同样计入，避免用错误绕过额度）；
  * 未登记的动作按最严档位 write 计，新增端点不会成为绕过口；
- * 配额耗尽返回 429 并给出到次日零点的等待秒数，窗口按 UTC 日切分以避免实例时区差异。
+ * 配额耗尽返回 429 并给出到次日零点的等待秒数，窗口按 UTC 日切分以避免实例时区差异；
+ * 配额与预留文档主键经摘要规范化，不把冒号等非法字符拼进 CloudBase 文档 ID。
  */
 import { CLOUDBASE_COLLECTIONS } from './constants'
 import { guardClientRate } from './ipGuard'
@@ -12,7 +13,7 @@ import { TIER_LABELS, tierOfAction, type QuotaTierName } from './quotaTiers'
 import { getStore } from './store'
 import type { ClientRecord } from '../../../packages/device-auth/src'
 import { rateLimited } from '../../../packages/device-auth/src/errors'
-import { createQuotaManager, type QuotaStore } from '../../../packages/runtime/src/middleware'
+import { createQuotaManager, sha256Hex, type QuotaStore } from '../../../packages/runtime/src/middleware'
 
 /** 一天的毫秒数 */
 const DAY_MS = 86_400_000
@@ -49,9 +50,10 @@ async function consumeQuota(client: ClientRecord, action: string): Promise<void>
         store: createQuotaStore(),
         limits: client.dailyQuota,
         scarceTiers: [],
-        quotaId: (quotaTier, now): string => `quota:${client._id}:${quotaTier}:${String(dayStartAt(now))}`,
+        quotaId: (quotaTier, now): string =>
+            `quota-${sha256Hex(`${client._id}:${quotaTier}:${String(dayStartAt(now))}`)}`,
         reserveId: (quotaTier, key, now): string =>
-            `reserve:${client._id}:${quotaTier}:${key}:${String(dayStartAt(now))}`,
+            `reserve-${sha256Hex(`${client._id}:${quotaTier}:${key}:${String(dayStartAt(now))}`)}`,
         nextDayExpiry: (now): number => dayStartAt(now) + DAY_MS,
         secondsUntilNextDay: (now): number => Math.ceil((dayStartAt(now) + DAY_MS - now) / 1000),
         limited: (retryAfterSeconds, message): Error => rateLimited(retryAfterSeconds, message),

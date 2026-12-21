@@ -29,6 +29,7 @@ export function createWechatScope(seed: ScopeSeed): WechatScope {
         clientIp: null,
         bodyBytes: 0,
         bodyDigest: '',
+        retryAfterSeconds: null,
         startMono: performance.now(),
         action: 'wechat/router',
         account: null,

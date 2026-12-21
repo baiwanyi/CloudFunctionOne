@@ -34,6 +34,9 @@ const routerMain = defineFunction<WechatScope, WechatPayload>({
             : failResult(ctx.scope, 405, 'METHOD_NOT_ALLOWED', methodNotAllowedMessage(miss.allowed))
     ),
     normalizeError,
+    // 限流等可重试错误由错误归一回填重试秒数，经 Retry-After 头送达消费端
+    resolveResponseHeaders: (_result, scope): Readonly<Record<string, string>> | undefined =>
+        scope.retryAfterSeconds === null ? undefined : { 'Retry-After': String(scope.retryAfterSeconds) },
     // 审计必须在响应前写完，规避云函数返回后实例冻结导致日志丢失
     shouldAwaitCompletion: true,
     onCompleted: async (input): Promise<void> => {

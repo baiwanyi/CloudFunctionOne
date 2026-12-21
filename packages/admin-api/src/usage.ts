@@ -3,10 +3,12 @@
  * 复用约定：管理 API 经 tcb-api 调用，缓存与熔断状态由调用方注入存储适配器，
  * 客户端、超时与 key 结构集中在配置中；本模块不读环境变量、不依赖具体数据库实现。
  * 关键约束：凭据缺失、熔断打开或 API 失败时一律返回 isLive=false 降级快照，降级数据不写缓存；
- * 缓存只保存 15 分钟且仅缓存真实数据；熔断写回失败只降级，不得影响响应。
+ * 缓存只保存 15 分钟且仅缓存真实数据；熔断写回失败只降级，不得影响响应；
+ * 熔断状态读取（存储读写）异常须记录日志并上抛，不得静默当作熔断打开。
  */
 import { callTcbApi, type TcbApiConfig } from './tcb-api'
 import {
+    CircuitOpenError,
     createCircuitBreaker,
     runSideEffectSafely,
     type CircuitBreaker,
@@ -285,7 +287,7 @@ export function createUsageCircuitBreaker(circuitStore: CircuitStore): CircuitBr
         networkFailureMs: NETWORK_FAILURE_MS,
         probeTimeoutMs: PROBE_TIMEOUT_MS,
         circuitOpen: (retryAfterSeconds: number): Error =>
-            new Error(`上游熔断中，${String(retryAfterSeconds)} 秒后重试`),
+            new CircuitOpenError(retryAfterSeconds),
     })
 }
 
@@ -441,9 +443,13 @@ export function createUsageService(options: UsageServiceOptions): UsageService {
         const scopes: readonly string[] = [UPSTREAM_SCOPE]
         try {
             await breaker.assertClosed(scopes)
-        } catch {
-            // 熔断打开：直接返回降级快照，不再打上游（前端按 isLive=false 区分）
-            return fallbackData(config)
+        } catch (error) {
+            // 仅熔断打开返回降级；存储读写等异常记录日志后上抛，避免静默吞成 isLive=false
+            if (error instanceof CircuitOpenError) {
+                return fallbackData(config)
+            }
+            console.error('[usage] 熔断状态检查异常', error)
+            throw error
         }
         let data: CloudbaseInfoData
         try {

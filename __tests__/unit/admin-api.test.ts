@@ -222,4 +222,27 @@ describe('用量服务', () => {
         expect(count).toBe(callsBeforeOpen)
         expect(cache.map.size).toBe(0)
     })
+
+    it('熔断状态读取的存储异常上抛，不静默吞成降级快照', async () => {
+        const { fetchImpl, calls } = createTcbFetch(usagePayloads())
+        vi.stubGlobal('fetch', fetchImpl)
+        const failingStore: CircuitStore = {
+            get: (): Promise<Record<string, unknown> | null> => Promise.reject(new Error('db down')),
+            set: async (): Promise<void> => undefined,
+            insert: async (): Promise<boolean> => true,
+            updateWhere: async (): Promise<number> => 0,
+            remove: async (): Promise<number> => 0,
+        }
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const service = createUsageService({
+            config: CONFIG,
+            cache: createMemoryCache().store,
+            breaker: createUsageCircuitBreaker(failingStore),
+        })
+
+        await expect(service.getInfo()).rejects.toThrow('db down')
+        expect(calls).toHaveLength(0)
+        expect(errorLog).toHaveBeenCalledWith('[usage] 熔断状态检查异常', expect.any(Error))
+        errorLog.mockRestore()
+    })
 })

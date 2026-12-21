@@ -56,6 +56,7 @@ export {
     type IdempotencyStore,
 } from './security/idempotency'
 export {
+    CircuitOpenError,
     createCircuitBreaker,
     type CircuitBreaker,
     type CircuitBreakerOptions,

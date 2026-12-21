@@ -25,6 +25,8 @@
 - 管理面与代理面使用 `Authorization: Bearer <WECHAT_ADMIN_KEY>`；设备代理使用 cloudbase 会话 Bearer；回调使用微信签名。
 - 写操作要求 `Content-Type: application/json`；只读端点不要求 JSON 内容类型。
 - JSON 响应为 V4 四字段包络：成功返回 `{ requestId, result }`，失败返回 `{ requestId, code, message }`。`ok`、`action`、`meta`、`errcode`、`retryable` 不进入包络。
+- **失败语义（重要）**：业务失败（参数校验、鉴权、账号状态、微信接口 `errcode` 业务错误）统一返回 **HTTP 200 + `code`/`message`**，仅输入体积超限（413）、限频（429）、网络/上游 HTTP 失败（502）等才用非 2xx。消费端必须裸 HTTP 直连并**自行解析包络的 `code` 字段**判定成败，不得仅凭 HTTP 状态码判断。
+- **禁止用 SDK `callFunction` 调用本函数业务端点**：Web SDK V4 的 GATEWAY 通道按 HTTP 状态码判成败，2xx（即使响应体含 `code`）会被判为成功，导致业务失败被误判。本函数仅通过网关 URL 直连访问。
 - 回调与二进制内容走原始出口，不包成 JSON；二进制能力默认返回 `{ contentType, size }`，加 `?raw=1` 返回 base64 原始内容。
 - 查询分页使用 `limit` 与 `offset`：`limit` 默认 20、上限 100，`offset` 默认 0。
 
