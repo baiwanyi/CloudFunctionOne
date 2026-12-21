@@ -12,12 +12,15 @@ import { defineConfig } from 'vitest/config'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const sdkStubPath = fileURLToPath(new URL('./__tests__/stubs/js-sdk.ts', import.meta.url))
+const sdkRealtimeStubPath = fileURLToPath(new URL('./__tests__/stubs/js-sdk-realtime-js.ts', import.meta.url))
 
 export default defineConfig({
     resolve: {
-        alias: {
-            '@cloudbase/js-sdk': sdkStubPath,
-        },
+        // 数组形式保证更具体的子路径先于主包匹配，避免 realtime-js 被主包前缀劫持到主桩
+        alias: [
+            { find: '@cloudbase/js-sdk/realtime-js', replacement: sdkRealtimeStubPath },
+            { find: '@cloudbase/js-sdk', replacement: sdkStubPath },
+        ],
     },
     test: {
         root: projectRoot,
