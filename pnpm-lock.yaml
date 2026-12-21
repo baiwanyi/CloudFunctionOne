@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       '@cloudbase/js-sdk':
-        specifier: 4.1.0-beta.3
+        specifier: ^4.1.0-beta.3
         version: 4.1.0-beta.3
       cloudsdkone:
         specifier: workspace:*

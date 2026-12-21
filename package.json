@@ -44,7 +44,7 @@
         "lint": "eslint ."
     },
     "dependencies": {
-        "@cloudbase/js-sdk": "4.1.0-beta.3",
+        "@cloudbase/js-sdk": "^4.1.0-beta.3",
         "cloudsdkone": "workspace:*"
     },
     "devDependencies": {
