@@ -75,11 +75,11 @@ describe('SDK 适配：存储上传策略', () => {
         expect(() => validateUploadPolicy({ cloudPath: 'a.txt', size: Number.NaN })).toThrow(CloudBaseSdkError)
     })
 
-    it('预签名有效期钳制在 300–900 秒', () => {
+    it('预签名有效期缺省 300 秒并支持可选上限', () => {
         expect(validatePresignExpiry()).toBe(300)
         expect(validatePresignExpiry(0)).toBe(300)
         expect(validatePresignExpiry(600)).toBe(600)
-        expect(validatePresignExpiry(2000)).toBe(900)
+        expect(validatePresignExpiry(2000)).toBe(2000)
         expect(validatePresignExpiry(600, 400)).toBe(400)
     })
 })
@@ -128,7 +128,7 @@ describe('SDK 数据库：安全校验', () => {
 
     it('分页参数取整后再透传', () => {
         expect(sanitizeLimit(1.5)).toBe(1)
-        expect(sanitizeLimit(Number.POSITIVE_INFINITY)).toBe(20)
+        expect(sanitizeLimit(Number.POSITIVE_INFINITY)).toBe(100)
         expect(sanitizeSkip(2.9)).toBe(2)
     })
 

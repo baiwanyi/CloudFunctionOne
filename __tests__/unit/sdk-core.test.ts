@@ -29,12 +29,12 @@ const storage: MemoryStorage = {
 }
 
 describe('SDK 内核：配置映射', () => {
-    it('最少配置生成 GATEWAY 与 none 持久化默认值', () => {
+    it('最少配置生成 GATEWAY 与 local 持久化默认值', () => {
         const options = buildInitOptions({ env: 'env-1' }, storage)
         expect(options['env']).toBe('env-1')
         expect(options['endPointMode']).toBe('GATEWAY')
-        expect(options['persistence']).toBe('none')
-        expect(options['auth']).toEqual({ detectSessionInUrl: false })
+        expect(options['persistence']).toBe('local')
+        expect(options['auth']).toEqual({ detectSessionInUrl: true })
         expect(options['storage']).toBe(storage)
     })
 
@@ -224,7 +224,8 @@ describe('SDK 内核：实例缓存与配置快照', () => {
         expect(cache.buildKey({ ...base, region: 'ap-shanghai' })).not.toBe(key)
         expect(cache.buildKey({ ...base, endPointMode: 'CLOUD_API' })).not.toBe(key)
         expect(cache.buildKey({ ...base, timeout: 1000 })).not.toBe(key)
-        expect(cache.buildKey({ ...base, auth: { persistence: 'local' } })).not.toBe(key)
+        expect(cache.buildKey({ ...base, persistence: 'session' })).not.toBe(key)
+        expect(cache.buildKey({ ...base, auth: { persistSession: false } })).not.toBe(key)
         expect(cache.buildKey({ ...base, context: { accessToken: 't' } })).not.toBe(key)
         expect(cache.buildKey({
             ...base,

@@ -10,5 +10,8 @@ allowBuilds:
     # core-js-pure 的安装脚本仅打印赞助信息，无构建产物需求
     core-js-pure: false
 
+minimumReleaseAgeExclude:
+    - '@cloudbase/js-sdk@4.1.0-beta.4'
+
 onlyBuiltDependencies:
     - esbuild

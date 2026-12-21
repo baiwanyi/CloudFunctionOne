@@ -64,10 +64,13 @@ importers:
   ../cloudsdkone:
     dependencies:
       '@cloudbase/js-sdk':
-        specifier: 4.1.0-beta.3
-        version: 4.1.0-beta.3
+        specifier: 4.1.0-beta.4
+        version: 4.1.0-beta.4
       pg:
         specifier: ^8.23.1
+        version: 8.23.1
+      ws:
+        specifier: ^8.0.0
         version: 8.23.1
     devDependencies:
       '@types/node':
@@ -115,11 +118,20 @@ packages:
   '@cloudbase/adapter-interface@0.7.2':
     resolution: {integrity: sha512-6bmBSUPw/Z9LAqx5h95YFZMhxjt+CRZ+z2/RqDY4zavj0nViXQ3xi7Hcdbw+uUKt0vOVjrjz/SmGAJxiDIluFg==}
 
+  '@cloudbase/adapter-interface@0.8.0':
+    resolution: {integrity: sha512-pOlyAw6o+jIY930CPf3TTcrnvp3lfEORXVkcgqNbKoDxtNvCE/B0RDw1Ba6o3hb+nlXaxPn0Ij3X8snd0vG0dQ==}
+
   '@cloudbase/adapter-wx_mp@1.4.1':
     resolution: {integrity: sha512-EEdsmANIh0TDeW2OAbjt+urpvX2xIr9U3HyqKyA2BVTJwvpgjKbONOIC7Ls5wqEvQ92ueeJ3vFCYrH1zlpmA+w==}
 
+  '@cloudbase/adapter-wx_mp@1.5.1':
+    resolution: {integrity: sha512-Fid5AahNLEKpKxMHLptrBuPkPIcSf9ZpVbhi6u+YwUBGVd2a6O5yg/4mUAqwbMCdvUQj6WvExoRQt/PutUybjA==}
+
   '@cloudbase/js-sdk@4.1.0-beta.3':
     resolution: {integrity: sha512-cXZqg0sM6KG58Xl07qBUsvIK2Uc1qAByzrULOzBNqOgAgML0Hn1WONc6t8sND7KAbA6/bt0W7Js3o2JSsKDzZw==}
+
+  '@cloudbase/js-sdk@4.1.0-beta.4':
+    resolution: {integrity: sha512-gC/2D0YkxdRW6fZtG31XUV1owrEH3L0YQxT5gEEqUVqW4X3TnaqPkNVUWSeVWKxff/qpX7HuR+KXDj1GHsl7VQ==}
 
   '@cloudbase/signature-nodejs@2.2.2':
     resolution: {integrity: sha512-hPqxAaqRh5MVXNv2GjkzhWc2WU/XqMUgvDjjl6y2LT7W21WlmhGJodSbu99vH9xAhY/918veQr+gqhj1xCrGtg==}
@@ -1848,9 +1860,16 @@ snapshots:
 
   '@cloudbase/adapter-interface@0.7.2': {}
 
+  '@cloudbase/adapter-interface@0.8.0': {}
+
   '@cloudbase/adapter-wx_mp@1.4.1':
     dependencies:
       '@cloudbase/adapter-interface': 0.7.2
+      web-streams-polyfill: 4.5.1
+
+  '@cloudbase/adapter-wx_mp@1.5.1':
+    dependencies:
+      '@cloudbase/adapter-interface': 0.8.0
       web-streams-polyfill: 4.5.1
 
   '@cloudbase/js-sdk@4.1.0-beta.3':
@@ -1864,6 +1883,27 @@ snapshots:
       lodash: 4.18.1
       regenerator-runtime: 0.14.1
       text-encoding-shim: 1.0.5
+      web-streams-polyfill: 4.5.1
+    optionalDependencies:
+      '@cloudbase/signature-nodejs': 2.2.2
+      jsonwebtoken: 9.0.3
+      node-fetch: 2.7.0
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - encoding
+      - utf-8-validate
+
+  '@cloudbase/js-sdk@4.1.0-beta.4':
+    dependencies:
+      '@cloudbase/adapter-interface': 0.8.0
+      '@cloudbase/adapter-wx_mp': 1.5.1
+      '@cloudbase/wx-cloud-client-sdk': 1.8.11
+      '@mattiasbuelens/web-streams-adapter': 0.1.0
+      bson: 6.10.4
+      jwt-decode: 3.1.2
+      lodash: 4.18.1
+      regenerator-runtime: 0.14.1
       web-streams-polyfill: 4.5.1
     optionalDependencies:
       '@cloudbase/signature-nodejs': 2.2.2
@@ -3299,8 +3339,7 @@ snapshots:
 
   word-wrap@1.2.5: {}
 
-  ws@8.23.1:
-    optional: true
+  ws@8.23.1: {}
 
   xtend@4.0.2: {}
 
