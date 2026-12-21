@@ -104,7 +104,7 @@ export const verify = {
 
 /** 规范门禁：内联调用 runStandards，逐条结果随 --json 进入 data */
 export const check = {
-    summary: '规范门禁：目录、配置收口、包络、边界与模板',
+    summary: '规范门禁：目录、配置收口、包络、边界与契约',
     async run(ctx) {
         const moduleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'gate', 'check-standards.mjs')).href
         const { runStandards } = await import(moduleUrl)

@@ -15,7 +15,7 @@ import { aiCommand } from './commands/ai.mjs'
 import { dev, invoke } from './commands/dev.mjs'
 import { build, check, deploy, verify } from './commands/pipeline.mjs'
 import { pgCommand } from './commands/pg.mjs'
-import { env, functionCommand, template } from './commands/resources.mjs'
+import { env, functionCommand } from './commands/resources.mjs'
 import { smoke } from './commands/smoke.mjs'
 import { sync } from './commands/sync.mjs'
 import { types } from './commands/types.mjs'
@@ -31,13 +31,12 @@ const HELP = `cbf <命令> [选项]
   types                        生成端点契约（types/endpoints.json + endpoints.d.ts）
   build                        准备 .env 并构建全部云函数产物
   verify                       校验产物结构、依赖与可加载性
-  check                        规范门禁（目录 / 配置收口 / 包络 / 边界 / 模板）
+  check                        规范门禁（目录 / 配置收口 / 包络 / 边界）
   deploy                       构建后逐函数部署（需先 tcb login）
   env list                     环境变量清单（只显示是否已填写）
   ai check                      AI 模型可用性预检（需 .env 管理面凭据）
   pg list|check                 PostgreSQL 迁移目录校验（默认 cloudbase/migrations）
   function list                函数清单（add / remove 已停用：源码由框架仓库维护）
-  template <子命令>            转发模板注册表（list / show / scaffold / validate）
 
 全局选项
   --json       结构化输出（stdout 只输出一个对象）
@@ -74,7 +73,6 @@ const COMMANDS = {
     ai: { ...aiCommand, usage: 'ai check [--provider <name>] [--model <id>]' },
     pg: { ...pgCommand, usage: 'pg <list|check> [--dir <path>]' },
     function: { ...functionCommand, usage: 'function list（add / remove 已停用：源码由框架仓库维护）' },
-    template: { ...template, usage: 'template <list|show|scaffold|validate>' },
 }
 
 /**

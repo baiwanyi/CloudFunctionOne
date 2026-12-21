@@ -1,7 +1,7 @@
 /**
  * 公众号函数设备会话守卫：校验设备会话 Bearer 令牌并回填作用域，供代理面三条路由共用。
  * 复用约定：Bearer 解析与错误类型取自 runtime/middleware，会话校验取自 lib/deviceAuth；
- * 错误统一抛 WechatRequestError，由入口归一成六字段包络。
+ * 错误统一抛 WechatRequestError，由入口归一成 V4 四字段包络。
  * 关键约束：令牌只用于查会话，不写入作用域或日志；降级设备禁止写操作；
  * 动作名固定为 cloudbase/* 下的平台授权，避免存量设备档案批量改授权。
  */

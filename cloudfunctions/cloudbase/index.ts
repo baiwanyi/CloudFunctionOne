@@ -10,7 +10,7 @@
 import { getConfig } from './lib/config'
 import { ENDPOINT_MESSAGES } from './lib/messages'
 import { writeRequestLog } from './lib/request-log.service'
-import { buildMeta, failResult, normalizeRouteError, type RoutePayload } from './lib/response'
+import { failResult, normalizeRouteError, type RoutePayload } from './lib/response'
 import {
     ACCESS_CONTROL_CONFIG_ACTION,
     ACCESS_RULE_LIST_ACTION,
@@ -32,7 +32,7 @@ import { initializePlatform } from './routes/init'
 import { issuePairingCodeEvent } from './routes/pairing'
 import { defineFunction, type RouteContext, type RouteDefinition } from '../../packages/runtime/src/core'
 import { assertMethodAllowed, createRequestId, type DispatchResult, type HttpResponse, isRecord, sanitizeText } from '../../packages/runtime/src/middleware'
-import { failEnvelope } from '../../packages/runtime/src/shared/envelope'
+import { failResponse } from '../../packages/runtime/src/shared/envelope'
 import { createEnvelopeNormalizer, type NormalizedFailure } from '../../packages/runtime/src/shared/error-normalizer'
 import { createConsoleRequestLogger, type RequestLogEntry } from '../../packages/runtime/src/shared/request-log'
 
@@ -111,7 +111,7 @@ async function handleRoot(ctx: RouteContext<CloudbaseScope>): Promise<DispatchRe
         return handleAccessControlEvent(credentialAction, ctx.scope)
     }
     const envelope = await issuePairingCodeEvent(credentialAction, ctx.scope)
-    return { status: envelope.ok ? 200 : 500, payload: envelope }
+    return { status: envelope.code === undefined ? 200 : 500, payload: envelope }
 }
 
 /** 路由汇总：设备鉴权（6 条）+ 云开发信息 + 根路径（配对码兼容） */
@@ -146,12 +146,7 @@ const routerMain = defineFunction<CloudbaseScope, RoutePayload<unknown>>({
     routes,
     onMiss: (ctx): DispatchResult<RoutePayload<unknown>> => ({
         status: 404,
-        payload: failEnvelope(ctx.scope.requestId, null, {
-            code: 'NOT_FOUND',
-            errcode: null,
-            message: ENDPOINT_MESSAGES.notFound,
-            retryable: false,
-        }, buildMeta(ctx.scope)),
+        payload: failResponse(ctx.scope.requestId, 'NOT_FOUND', ENDPOINT_MESSAGES.notFound),
     }),
     normalizeError,
     // 审计落库必须等写入完成再返回，规避云函数冻结导致日志丢失
@@ -163,9 +158,9 @@ const routerMain = defineFunction<CloudbaseScope, RoutePayload<unknown>>({
         const entry: RequestLogEntry = {
             requestId: scope.requestId,
             status: result.status,
-            ok: result.payload.ok,
+            ok: result.payload.code === undefined,
             durationMs: performance.now() - scope.startMono,
-            errorCode: result.payload.error?.code ?? null,
+            errorCode: result.payload.code ?? null,
             clientIp: scope.clientIp,
             clientId: scope.clientId,
             action: scope.action,
@@ -183,6 +178,6 @@ const routerMain = defineFunction<CloudbaseScope, RoutePayload<unknown>>({
  * 云函数入口：先按网关约定补全路径，再交给路由表。
  * 补全是 Web 函数网关的形态差异（可能剥掉 /cloudbase），不属于路由职责。
  */
-export async function main(event: unknown): Promise<HttpResponse> {
-    return routerMain(withPath(event, readHttpPath(event)))
+export async function main(event: unknown, context?: unknown): Promise<HttpResponse> {
+    return routerMain(withPath(event, readHttpPath(event)), context)
 }

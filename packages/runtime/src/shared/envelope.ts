@@ -1,79 +1,39 @@
 /**
- * 跨函数统一的对外响应包络：六字段恒定（ok / requestId / action / data / error / meta）。
- * 复用约定：所有云函数的成功、业务失败、顶层异常分支都通过本模块构造 payload，
- * 错误码用泛型注入——共享层只管形状，不定义任何业务错误码枚举。
- * 关键约束：字段不得各函数自行增删或改名，客户端与插件按此契约解析；
- * 本模块零依赖、无副作用，可被任意函数内联，不得反向引用任何云函数模块。
+ * V4 云函数统一响应包络：固定四字段 {code, message, result, requestId}。
+ * 复用约定：三个内置函数共用本模块的构造器，成功响应带 result、失败响应带 code/message；
+ * 关键约束：result 直接承载业务数据，不得再包一层四字段（避免 result.result 双重嵌套）；
+ * 成败由 HTTP statusCode 与 code 字段共同表达，不输出 ok/action/meta/errcode/retryable 等扩展字段。
  */
 
-/** 包络的 meta 子结构：字段恒定，不随业务增删 */
-export interface EnvelopeMeta {
-    readonly attempts: number
-    readonly durationMs: number
-}
-
-/** 包络的 error 子结构：errcode 为 null 表示网络层失败 */
-export interface EnvelopeError<TCode extends string = string> {
-    readonly code: TCode
-    readonly errcode: number | null
-    readonly message: string
-    readonly retryable: boolean
-    readonly retryAfterSeconds?: number
-}
-
-/** 统一响应包络：TData 由各函数声明，TCode 为业务错误码联合 */
-export interface Envelope<TData = Record<string, unknown> | null, TCode extends string = string> {
-    readonly ok: boolean
+/** V4 四字段包络：成功带 result，失败带 code/message */
+export interface FunctionResponse<TResult = unknown, TCode extends string = string> {
+    readonly code?: TCode
+    readonly message?: string
+    readonly result?: TResult
     readonly requestId: string
-    readonly action: string | null
-    readonly data: TData
-    readonly error: EnvelopeError<TCode> | null
-    readonly meta: EnvelopeMeta
 }
 
-/** 六字段包络的唯一构造出口：字段集合在此收口，三个公开函数只决定各字段取值 */
-function buildEnvelope<TData, TCode extends string>(
-    ok: boolean,
-    requestId: string,
-    action: string | null,
-    data: TData,
-    error: EnvelopeError<TCode> | null,
-    meta: EnvelopeMeta,
-): Envelope<TData, TCode> {
-    return { ok, requestId, action, data, error, meta }
+/** 错误形状：供错误归一与设备鉴权等域复用的最小结构 */
+export interface FunctionError<TCode extends string = string> {
+    readonly code: TCode
+    readonly message: string
 }
 
-/** 构造成功包络：error 恒为 null */
-export function okEnvelope<TData, TCode extends string = string>(
-    requestId: string,
-    data: TData,
-    meta: EnvelopeMeta,
-    action: string | null = null,
-): Envelope<TData, TCode> {
-    return buildEnvelope<TData, TCode>(true, requestId, action, data, null, meta)
+/** 构造成功响应：只带 result 与 requestId */
+export function okResponse<TResult>(requestId: string, result: TResult): FunctionResponse<TResult> {
+    return { requestId, result }
 }
 
-/** 构造业务失败包络：data 恒为 null */
-export function failEnvelope<TData = Record<string, unknown>, TCode extends string = string>(
+/** 构造失败响应：只带 code/message 与 requestId */
+export function failResponse<TCode extends string = string>(
     requestId: string,
-    action: string | null,
-    error: EnvelopeError<TCode>,
-    meta: EnvelopeMeta,
-): Envelope<TData | null, TCode> {
-    return buildEnvelope<TData | null, TCode>(false, requestId, action, null, error, meta)
-}
-
-/** 构造顶层异常兜底包络：错误码固定 INTERNAL_ERROR，不携带任何内部细节 */
-export function internalEnvelope<TData = Record<string, unknown>>(
-    requestId: string,
+    code: TCode,
     message: string,
-    meta: EnvelopeMeta,
-    action: string | null = null,
-): Envelope<TData | null, 'INTERNAL_ERROR'> {
-    return buildEnvelope<TData | null, 'INTERNAL_ERROR'>(false, requestId, action, null, {
-        code: 'INTERNAL_ERROR',
-        errcode: null,
-        message,
-        retryable: false,
-    }, meta)
+): FunctionResponse<never, TCode> {
+    return { requestId, code, message }
+}
+
+/** 构造顶层异常兜底：错误码固定 INTERNAL_ERROR，不携带内部细节 */
+export function internalResponse(requestId: string, message: string): FunctionResponse<never, 'INTERNAL_ERROR'> {
+    return failResponse(requestId, 'INTERNAL_ERROR', message)
 }

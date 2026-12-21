@@ -88,7 +88,7 @@ const log = silent ? (...args) => console.error(...args) : console.log
 const envValues = loadEnvFile(path.join(projectRoot, '.env'))
 const expandEnv = createEnvExpander(envValues)
 
-/** 具名函数：下划线或点开头的目录视为模板/草稿，不参与构建 */
+/** 具名函数：下划线或点开头的目录视为不部署草稿，不参与构建 */
 function collectFunctionDirs(root) {
     if (!existsSync(root)) {
         return []
@@ -141,9 +141,12 @@ const functionDirByName = new Map(functionDirs.map((dir) => [path.basename(dir),
 /** 逐函数产物体积：供 CLI 体积报告与基线对比（gzip 字节数为准，原始体积随 minify 版本漂移） */
 const builtFunctions = []
 
-// 最小 manifest：devDependencies 不上传，生产依赖随包内 node_modules 提供；清单取自框架包自身
-const projectManifest = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8'))
-const runtimeDependencies = projectManifest.dependencies ?? {}
+// 最小 manifest：devDependencies 不上传，生产依赖随包内 node_modules 提供。
+// 运行时依赖取自 cloudsdkone 包：SDK 已独立为 workspace 包并owning @cloudbase/js-sdk 与 pg，
+// 框架根仅以 workspace:* 引用它，该协议不能写进云函数产物。
+const sdkManifestPath = rootRequire.resolve('cloudsdkone/package.json')
+const sdkManifest = JSON.parse(readFileSync(sdkManifestPath, 'utf8'))
+const runtimeDependencies = sdkManifest.dependencies ?? {}
 const manifestTextOf = (name) => `${JSON.stringify({ name, private: true, dependencies: runtimeDependencies }, null, 4)}\n`
 const manifestHash = createHash('sha256').update(manifestTextOf('runtime')).digest('hex').slice(0, 8)
 

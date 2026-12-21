@@ -63,8 +63,8 @@ function invokeRoot(body: Record<string, unknown>, sourceIp = '1.2.3.4'): Promis
 }
 
 /** 解析响应包络 */
-function readEnvelope(response: HttpResponse): { readonly action: string | null; readonly error: { readonly code: string } | null } {
-    return JSON.parse(response.body) as { action: string | null; error: { code: string } | null }
+function readEnvelope(response: HttpResponse): { readonly code?: string; readonly result?: Record<string, unknown> } {
+    return JSON.parse(response.body) as { code?: string; result?: Record<string, unknown> }
 }
 
 /** 配置白名单并只允许一个来源：先加规则再启用，避免管理端点被自身策略锁死 */
@@ -92,7 +92,7 @@ describe('来源准入管理端点', () => {
     it('凭据错误时返回 401', async () => {
         const response = await invokeRoot({ action: 'accessControl.config', credential: 'wrong', enabled: true, mode: 'whitelist' })
         expect(response.statusCode).toBe(401)
-        expect(readEnvelope(response).error?.code).toBe('AUTH_INVALID')
+        expect(readEnvelope(response).code).toBe('AUTH_INVALID')
     })
 
     it('GET 携带管理动作时返回 405', async () => {
@@ -103,13 +103,13 @@ describe('来源准入管理端点', () => {
             body: JSON.stringify({ action: 'accessRule.list', credential: TEST_API_KEY }),
         })
         expect(response.statusCode).toBe(405)
-        expect(readEnvelope(response).error?.code).toBe('METHOD_NOT_ALLOWED')
+        expect(readEnvelope(response).code).toBe('METHOD_NOT_ALLOWED')
     })
 
     it('非法 IP 规则值返回 400', async () => {
         const response = await invokeRoot({ action: 'accessRule.set', credential: TEST_API_KEY, value: '999.1.1.1' })
         expect(response.statusCode).toBe(400)
-        expect(readEnvelope(response).error?.code).toBe('BAD_REQUEST')
+        expect(readEnvelope(response).code).toBe('BAD_REQUEST')
     })
 
     it('非法 mode 返回 400', async () => {
@@ -121,7 +121,7 @@ describe('来源准入管理端点', () => {
         await configureWhitelist('1.2.3.4')
         const listed = await invokeRoot({ action: 'accessRule.list', credential: TEST_API_KEY })
         expect(listed.statusCode).toBe(200)
-        const listData = (JSON.parse(listed.body) as { data: { enabled: boolean; mode: string; rules: unknown[] } }).data
+        const listData = (JSON.parse(listed.body) as { result: { enabled: boolean; mode: string; rules: unknown[] } }).result
         expect(listData.enabled).toBe(true)
         expect(listData.mode).toBe('whitelist')
         expect(listData.rules).toHaveLength(1)
@@ -141,7 +141,7 @@ describe('来源准入守卫拦截', () => {
             requestContext: { sourceIp: '8.8.8.8' },
         })
         expect(response.statusCode).toBe(403)
-        expect(readEnvelope(response).error?.code).toBe('AUTH_FORBIDDEN')
+        expect(readEnvelope(response).code).toBe('AUTH_FORBIDDEN')
     })
 
     it('白名单命中时进入后续守卫，缺 Bearer 返回 401', async () => {
@@ -153,7 +153,7 @@ describe('来源准入守卫拦截', () => {
             requestContext: { sourceIp: '1.2.3.4' },
         })
         expect(response.statusCode).toBe(401)
-        expect(readEnvelope(response).error?.code).toBe('AUTH_INVALID')
+        expect(readEnvelope(response).code).toBe('AUTH_INVALID')
     })
 
     it('准入关闭时不拦截，仍按鉴权返回 401', async () => {

@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getCloudbaseContextCalls, resetMockSdk, setMockCloudbaseContext } from '../stubs/js-sdk'
-import { getWechatMiniContext } from '../../sdk/core/wechat-context'
+import { getWechatMiniContext } from 'cloudsdkone/core/wechat-context'
 
 beforeEach(() => {
     resetMockSdk()

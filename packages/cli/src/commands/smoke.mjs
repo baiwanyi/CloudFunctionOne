@@ -1,10 +1,10 @@
 /**
  * 冒烟检查，两种模式：
- * - 缺省（本地）：进程内加载每个函数并调用一次探针事件，校验响应未 5xx、包络六字段齐全、安全响应头齐备；
+ * - 缺省（本地）：进程内加载每个函数并调用一次探针事件，校验响应未 5xx、V4 四字段包络合法、安全响应头齐备；
  * - `--device`（线上）：对已部署环境跑完整设备链路，覆盖签名协议、网关透传、会话轮换与吊销。
  * 复用约定：本地模式加载复用 bundle.mjs、环境注入复用 env-inject、形态判定复用 function-config——
  * 与 dev / build 同一套口径；线上模式的流程实现落在 lib/device-flow.mjs。
- * 关键约束：本地模式只验证「服务可达且形状正确」（4xx 视为通过，5xx 与包络缺失才失败）；
+ * 关键约束：本地模式只验证「服务可达且形状正确」（4xx 视为通过，5xx 与包络非法才失败）；
  * 线上模式会创建一条临时设备并在末尾自行吊销，且只输出状态码与错误码，不打印任何令牌明文。
  */
 import path from 'node:path'
@@ -26,8 +26,8 @@ const REQUIRED_HEADERS = [
     'content-security-policy',
 ]
 
-/** 六字段包络 */
-const ENVELOPE_FIELDS = ['ok', 'requestId', 'action', 'data', 'error', 'meta']
+/** V4 四字段包络允许的字段 */
+const RESPONSE_FIELDS = ['code', 'message', 'result', 'requestId']
 
 /**
  * 构造探针事件：http 形态打到其挂载路径，event 形态走根路径。
@@ -68,9 +68,21 @@ function assessResponse(response) {
         problems.push('响应体不是合法 JSON')
     }
     if (payload !== null && typeof payload === 'object') {
-        const missingFields = ENVELOPE_FIELDS.filter((field) => !(field in payload))
-        if (missingFields.length > 0) {
-            problems.push(`包络缺少字段：${missingFields.join('、')}`)
+        const unknownFields = Object.keys(payload).filter((field) => !RESPONSE_FIELDS.includes(field))
+        if (unknownFields.length > 0) {
+            problems.push(`包络包含非 V4 字段：${unknownFields.join('、')}`)
+        }
+        if (typeof payload.requestId !== 'string' || payload.requestId.length === 0) {
+            problems.push('包络缺少 requestId')
+        }
+        const hasResult = 'result' in payload
+        const hasCode = typeof payload.code === 'string' && payload.code.length > 0
+        const hasMessage = typeof payload.message === 'string' && payload.message.length > 0
+        if (hasResult === hasCode) {
+            problems.push('包络必须是成功 result 或失败 code/message 二选一')
+        }
+        if (hasCode && !hasMessage) {
+            problems.push('失败包络缺少 message')
         }
     }
     return { statusCode, problems }

@@ -8,15 +8,15 @@
  */
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['CBF_ROOT'].length > 0
     ? path.resolve(process.env['CBF_ROOT'])
     : process.cwd()
-const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const distRoot = path.join(projectRoot, '.cloudbase')
 
 /** 允许随包存在的顶层条目：产物三件套 + 依赖目录 + Web 函数启动件 */
@@ -115,11 +115,14 @@ function verifyOne(functionName, options) {
     const manifest = readJson(path.join(deployDirectory, 'package.json'))
     const hasDevDependencies = manifest['devDependencies'] !== undefined
     push('manifest 纯生产', !hasDevDependencies, hasDevDependencies ? '仍包含 devDependencies' : '仅含 dependencies')
-    const projectManifest = readJson(path.join(packageRoot, 'package.json'))
-    const expectedDependencies = Object.keys(projectManifest['dependencies'] ?? {}).sort()
+    // 期望依赖取自 cloudsdkone：SDK 已独立为 workspace 包并 owning 运行时依赖，
+    // 产物 manifest 由构建脚本按该 manifest 生成；根工程仅以 workspace:* 引用，不能作为期望值。
+    const rootRequire = createRequire(path.join(projectRoot, 'package.json'))
+    const sdkManifest = readJson(rootRequire.resolve('cloudsdkone/package.json'))
+    const expectedDependencies = Object.keys(sdkManifest['dependencies'] ?? {}).sort()
     const actualDependencies = Object.keys(manifest['dependencies'] ?? {}).sort()
     const dependenciesAligned = JSON.stringify(expectedDependencies) === JSON.stringify(actualDependencies)
-    push('依赖声明与根工程一致', dependenciesAligned, dependenciesAligned ? expectedDependencies.join('、') : `期望 ${expectedDependencies.join('、')}，实际 ${actualDependencies.join('、')}`)
+    push('依赖声明与 SDK 包一致', dependenciesAligned, dependenciesAligned ? expectedDependencies.join('、') : `期望 ${expectedDependencies.join('、')}，实际 ${actualDependencies.join('、')}`)
 
     const cloudbaseConfig = readJson(path.join(deployDirectory, 'cloudbaserc.json'))
     const functionEntry = Array.isArray(cloudbaseConfig.functions) ? cloudbaseConfig.functions[0] : undefined

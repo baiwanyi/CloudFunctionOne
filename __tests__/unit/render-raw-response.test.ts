@@ -14,7 +14,7 @@ import {
     type HttpResponse,
     type RequestScopeBase,
 } from '../../packages/runtime/src/middleware'
-import type { Envelope } from '../../packages/runtime/src/shared/envelope'
+import type { FunctionResponse } from '../../packages/runtime/src/shared/envelope'
 
 /** 最小入口：分发固定返回原始载荷，用于验证渲染钩子接线 */
 function buildMain(render: (result: DispatchResult<string>) => HttpResponse): (event: unknown) => Promise<HttpResponse> {
@@ -77,17 +77,16 @@ describe('入口渲染钩子', () => {
         expect(response.headers['Content-Type']).toBe('text/xml; charset=utf-8')
     })
 
-    it('钩子抛错时回落六字段兜底包络而非让异常冒泡', async () => {
+    it('钩子抛错时回落四字段兜底包络而非让异常冒泡', async () => {
         const main = buildMain((): HttpResponse => {
             throw new Error('render failed')
         })
         const response = await main({ httpMethod: 'GET', path: '/x', headers: {} })
 
         expect(response.statusCode).toBe(500)
-        const body = JSON.parse(response.body) as Envelope<string>
-        expect(body.ok).toBe(false)
-        expect(body.data).toBeNull()
-        expect(body.error?.code).toBe('INTERNAL_ERROR')
+        const body = JSON.parse(response.body) as FunctionResponse<string>
+        expect(body.result).toBeUndefined()
+        expect(body.code).toBe('INTERNAL_ERROR')
         expect(response.headers['Content-Type']).toBe('application/json; charset=utf-8')
     })
 })

@@ -10,8 +10,8 @@ import {
     detectImageMime,
     isBase64ImageInput,
     parseBase64Image,
-} from '../../sdk/modules/storage'
-import { CloudBaseSdkError } from '../../sdk/core'
+} from 'cloudsdkone/modules/storage'
+import { CloudBaseSdkError } from 'cloudsdkone/core'
 
 /** 1x1 PNG 的 base64 内容 */
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
@@ -196,9 +196,8 @@ describe('云存储：图片样式', () => {
 /** 构造测试用应用桩 */
 function createAppStub(overrides: Record<string, unknown> = {}) {
     const auth = {
-        getSession: vi.fn(async () => ({
-            data: { session: { accessToken: 'at' } as { accessToken: string } | null },
-            error: null as unknown,
+        getUser: vi.fn(async (): Promise<{ data: { user: { uid: string; email?: string } | null } }> => ({
+            data: { user: { uid: 'u1' } },
         })),
     }
     const raw = {
@@ -251,7 +250,7 @@ describe('云存储：服务流程', () => {
         const service = new StorageService(app)
 
         await expect(service.display('https://evil.com/a.png')).rejects.toBeInstanceOf(CloudBaseSdkError)
-        auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null })
+        auth.getUser.mockResolvedValueOnce({ data: { user: null } })
         await expect(service.display('cloud://env/uploads/a.png')).rejects.toBeInstanceOf(CloudBaseSdkError)
     })
 
@@ -272,7 +271,7 @@ describe('云存储：服务流程', () => {
 
         expect(urls).toEqual(['https://cdn/a.png', 'https://cdn/b.png'])
         expect(raw.getTempFileURL).toHaveBeenCalledTimes(1)
-        expect(auth.getSession).toHaveBeenCalledTimes(1)
+        expect(auth.getUser).toHaveBeenCalledTimes(1)
     })
 
     it('删除时缺失结果项判为失败', async () => {
@@ -308,9 +307,9 @@ describe('云存储：服务流程', () => {
             .toThrow(CloudBaseSdkError)
     })
 
-    it('兼容 error 为 undefined 的会话返回', async () => {
+    it('getUser 返回带额外字段的用户对象时放行显示', async () => {
         const { app, auth } = createAppStub()
-        auth.getSession.mockResolvedValueOnce({ data: { session: { accessToken: 'at' } } } as never)
+        auth.getUser.mockResolvedValueOnce({ data: { user: { uid: 'u1', email: 'a@b.com' } } })
         const service = new StorageService(app)
 
         await expect(service.display('cloud://env/uploads/a.png')).resolves.toBe('https://cdn/a.png')

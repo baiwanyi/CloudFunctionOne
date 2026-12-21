@@ -5,11 +5,11 @@
  * 关键约束：配置缺失仍返回 200 且 isConfigReady=false；只回显 serverTime/windowSeconds/
  * 与就绪标志，绝不读取或回显密钥、环境 ID 与数据库信息；安全头沿用运行时完整基线。
  */
-import { buildFailure, buildMeta, okResult, routeFailure, type HealthData, type HealthPayload } from './lib/response'
+import { buildFailure, okResult, routeFailure, type HealthData, type HealthPayload } from './lib/response'
 import { createHealthScope, type HealthScope } from './lib/scope'
 import { defineFunction, type PipelineContext, type RouteMiss } from '../../packages/runtime/src/core'
 import { createRequestId, DEFAULT_SECURITY_HEADERS, type DispatchResult, sanitizeText } from '../../packages/runtime/src/middleware'
-import { internalEnvelope } from '../../packages/runtime/src/shared/envelope'
+import { internalResponse } from '../../packages/runtime/src/shared/envelope'
 import { createEnvelopeNormalizer, type NormalizedFailure } from '../../packages/runtime/src/shared/error-normalizer'
 import { createConsoleRequestLogger } from '../../packages/runtime/src/shared/request-log'
 
@@ -30,7 +30,7 @@ const normalizeError = createEnvelopeNormalizer<HealthPayload, HealthScope>({
     mapError: (error, scope): NormalizedFailure<HealthPayload> => buildFailure(scope, error),
     fallback: (error, scope): NormalizedFailure<HealthPayload> => ({
         status: 500,
-        payload: internalEnvelope<HealthData>(scope.requestId, '健康检查异常', buildMeta(scope)),
+        payload: internalResponse(scope.requestId, '健康检查异常'),
     }),
 })
 
@@ -58,9 +58,9 @@ export const main = defineFunction<HealthScope, HealthPayload>({
         logRequest({
             requestId: scope.requestId,
             status: result.status,
-            ok: result.payload.ok,
+            ok: result.payload.code === undefined,
             durationMs: performance.now() - scope.startMono,
-            errorCode: result.payload.error?.code ?? null,
+            errorCode: result.payload.code ?? null,
             clientIp: scope.clientIp,
             clientId: null,
             action: 'health.check',

@@ -5,9 +5,9 @@
  * 关键约束：环境变量只在 lib/config.ts 读取；文档不存在返回 null，连接失败上抛由入口归一；
  * 集合名统一取自 constants，业务模块不得自行拼接字符串。
  */
+import { CloudBaseApp, DatabaseService } from 'cloudsdkone'
 import { getConfig } from './config'
 import { WECHAT_COLLECTIONS } from './constants'
-import { CloudBaseApp, DatabaseService } from '../../../sdk'
 
 /** 查询选项：排序与偏移分页 */
 export interface QueryOptions {

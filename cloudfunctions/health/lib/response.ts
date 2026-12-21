@@ -1,15 +1,16 @@
 /**
- * 健康检查响应组装：把健康数据与路由/异常失败统一包装成六字段包络。
- * 复用约定：包络构造全部委托 shared/envelope；作用域复用 lib/scope 的定义，
- * 耗时由单调时钟起点计算，覆盖建域到包络构造的完整区间。
- * 关键约束：成功与失败分支的 meta 恒含 attempts/durationMs；公开端点只回固定文案，
- * 不暴露原始异常 message；HttpInputError 的面向客户端文案与状态码必须保留。
+ * 健康检查响应组装：把健康数据与路由/异常失败统一包装成 V4 四字段包络。
+ * 复用约定：包络构造全部委托 shared/envelope；作用域复用 lib/scope 的定义；
+ * 成功响应只带 result 与 requestId，失败响应只带 code/message 与 requestId。
+ * 关键约束：公开端点只回固定文案，不暴露原始异常 message；HttpInputError 的面向客户端文案与状态码必须保留。
  */
 import type { DispatchResult } from '../../../packages/runtime/src/middleware'
 import type { NormalizedFailure } from '../../../packages/runtime/src/shared/error-normalizer'
 import type { HealthScope } from './scope'
 import { HttpInputError } from '../../../packages/runtime/src/middleware'
-import { failEnvelope, internalEnvelope, okEnvelope, type Envelope, type EnvelopeMeta } from '../../../packages/runtime/src/shared/envelope'
+import {
+    failResponse, internalResponse, okResponse, type FunctionResponse,
+} from '../../../packages/runtime/src/shared/envelope'
 
 /** 健康检查对外数据形状：固定三项，新增字段须同步 api 契约说明 */
 export interface HealthData {
@@ -19,16 +20,11 @@ export interface HealthData {
 }
 
 /** 健康检查响应：数据为固定形状，成功分支恒非空 */
-export type HealthPayload = Envelope<HealthData | null>
+export type HealthPayload = FunctionResponse<HealthData>
 
-/** 组装 meta：耗时取单调时钟，与日志口径一致且不受系统时钟回拨影响 */
-export function buildMeta(scope: HealthScope): EnvelopeMeta {
-    return { attempts: 0, durationMs: performance.now() - scope.startMono }
-}
-
-/** 组装成功响应：action 为 null，六字段包络恒定 */
+/** 组装成功响应：result 直接承载健康数据 */
 export function okResult(scope: HealthScope, data: HealthData): DispatchResult<HealthPayload> {
-    return { status: 200, payload: okEnvelope<HealthData>(scope.requestId, data, buildMeta(scope)) }
+    return { status: 200, payload: okResponse(scope.requestId, data) }
 }
 
 /** 组装路由失败响应：404 与 405 共用，错误码由调用方指定 */
@@ -39,12 +35,7 @@ export function routeFailure(
 ): DispatchResult<HealthPayload> {
     return {
         status: code === 'NOT_FOUND' ? 404 : 405,
-        payload: failEnvelope<HealthData, 'NOT_FOUND' | 'METHOD_NOT_ALLOWED'>(
-            scope.requestId,
-            null,
-            { code, errcode: null, message, retryable: false },
-            buildMeta(scope),
-        ),
+        payload: failResponse(scope.requestId, code, message),
     }
 }
 
@@ -56,13 +47,8 @@ export function buildFailure(scope: HealthScope, error: unknown): NormalizedFail
     if (error instanceof HttpInputError) {
         return {
             status: error.status,
-            payload: failEnvelope<HealthData, string>(scope.requestId, null, {
-                code: error.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST',
-                errcode: null,
-                message: error.message,
-                retryable: false,
-            }, buildMeta(scope)),
+            payload: failResponse(scope.requestId, error.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST', error.message),
         }
     }
-    return { status: 500, payload: internalEnvelope<HealthData>(scope.requestId, '健康检查异常', buildMeta(scope)) }
+    return { status: 500, payload: internalResponse(scope.requestId, '健康检查异常') }
 }

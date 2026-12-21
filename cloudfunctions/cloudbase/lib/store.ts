@@ -4,12 +4,12 @@
  * 关键约束：环境变量只在 lib/config.ts 读取；文档不存在返回 null，连接失败上抛由入口归一；
  * 用量快照集合名是对外缓存契约，变更须同步前端轮询口径。
  */
+import { CloudBaseApp, DatabaseService } from 'cloudsdkone'
 import { getConfig } from './config'
 import { CLOUDBASE_COLLECTIONS } from './constants'
 import type { CloudbaseFunctionConfig } from './config'
 import { DEFAULT_DAILY_QUOTA, type CacheReadResult, type ClientRecord, type DeviceAuthStore, type QueryOptions } from '../../../packages/device-auth/src'
 import { createTtlCache, isRecord } from '../../../packages/runtime/src/middleware'
-import { CloudBaseApp, DatabaseService } from '../../../sdk'
 
 /** 用量快照集合：对外缓存契约，复用本函数常量 */
 export const USAGE_CACHE_COLLECTION = CLOUDBASE_COLLECTIONS.usage

@@ -7,9 +7,7 @@
         "packages/",
         "scripts/",
         "cloudfunctions/",
-        "skills/",
         "types/",
-        "sdk/",
         "tsconfig.json",
         ".env.example",
         "README.md"
@@ -19,8 +17,6 @@
     },
     "exports": {
         "./config": "./packages/cli/src/config.ts",
-        "./sdk": "./sdk/index.ts",
-        "./sdk/pg": "./sdk/modules/pg/index.ts",
         "./admin-api": "./packages/admin-api/src/index.ts",
         "./ai": "./packages/ai/src/index.ts",
         "./wechat-mini": "./packages/wechat-mini/src/index.ts",
@@ -38,7 +34,6 @@
         "build": "node packages/cli/src/index.mjs build",
         "verify:bundle": "node packages/cli/src/index.mjs verify",
         "check:standards": "node packages/cli/src/index.mjs check",
-        "template": "node scripts/template/template.mjs",
         "deploy": "node packages/cli/src/index.mjs deploy",
         "test": "vitest run --config vitest.config.mts",
         "test:integration": "vitest run --config vitest.integration.config.mts",
@@ -49,8 +44,8 @@
         "lint": "eslint ."
     },
     "dependencies": {
-        "@cloudbase/js-sdk": "3.11.2",
-        "pg": "^8.23.1"
+        "@cloudbase/js-sdk": "4.1.0-beta.3",
+        "cloudsdkone": "workspace:*"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",

@@ -1,5 +1,5 @@
 /**
- * 云函数规范自检：把 README.md「云函数规范」里的约定固化为可执行检查。
+ * 云函数规范自检：把 README.md「建立一个云函数」里的约定固化为可执行检查。
  * 复用约定：只依赖 Node 内置模块，与 build/verify 同置 scripts/；可作为 CLI 单独运行，
  * 也可在 CI 中先于 build 执行，失败即阻断流水线。
  * 关键约束：云函数源码与契约来源按包根检查，消费方只保留契约产物与门禁入口；
@@ -11,7 +11,6 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { collectFunctionContracts } from '../build/lib/function-contract.mjs'
 import { loadFunctionConfig } from '../build/lib/function-config.mjs'
-import { validateTemplates } from '../template/template.mjs'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['CBF_ROOT'].length > 0
@@ -19,7 +18,6 @@ const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['
     : process.cwd()
 const functionsRoot = path.join(packageRoot, 'cloudfunctions')
 const sharedRoot = path.join(packageRoot, 'packages', 'runtime', 'src', 'shared')
-const templatesRoot = path.join(packageRoot, 'skills', 'templates')
 
 /**
  * 函数目录必需文件：配置写部署参数与环境变量，README 写清接口与限制，
@@ -76,8 +74,8 @@ function checkStructure() {
         .sort()
     for (const name of directories) {
         const directory = path.join(functionsRoot, name)
-        const isTemplate = name.startsWith('_')
-        if (!isTemplate && !existsSync(path.join(directory, 'index.ts'))) {
+        const isNonDeployable = name.startsWith('_')
+        if (!isNonDeployable && !existsSync(path.join(directory, 'index.ts'))) {
             problems.push(`${name}：缺少 index.ts（不参与构建的目录请以下划线或点开头）`)
             continue
         }
@@ -86,7 +84,7 @@ function checkStructure() {
             problems.push(`${name}：缺少 ${missing.join('、')}`)
             continue
         }
-        if (isTemplate) {
+        if (isNonDeployable) {
             continue
         }
         // 与构建期共用同一套校验，避免「门禁通过但构建失败」
@@ -121,7 +119,7 @@ function checkEnvReader() {
     return problems
 }
 
-/** 规则 3：入口不得手写六字段包络（ok 与 requestId 同行出现即判定） */
+/** 规则 3：入口不得手写 V4 四字段包络（code 与 requestId 同行出现即判定） */
 function checkEnvelopeUsage() {
     const problems = []
     for (const name of readdirSync(functionsRoot, { withFileTypes: true }).map((entry) => entry.name)) {
@@ -130,7 +128,7 @@ function checkEnvelopeUsage() {
             continue
         }
         const hits = collectViolations(listSourceFiles(directory), (line) => {
-            const writesEnvelope = /ok:\s*(true|false)/u.test(line) && line.includes('requestId')
+            const writesEnvelope = /code:\s*['"]/u.test(line) && line.includes('requestId')
             return writesEnvelope ? '手写响应包络' : null
         })
         for (const hit of hits) {
@@ -198,33 +196,7 @@ function checkContractDrift() {
     return expected === actual ? [] : ['types/endpoints.json 与 function.config.ts 不一致：请重新运行 cbf types']
 }
 
-/** 规则 5：模板必须走共享层（防止模板把旧写法复制到新函数） */
-function checkTemplateUsage() {
-    if (!existsSync(templatesRoot)) {
-        return ['templates/ 目录不存在']
-    }
-    const entries = readdirSync(templatesRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory())
-    if (entries.length === 0) {
-        return ['templates/ 下没有任何模板目录']
-    }
-    const problems = []
-    for (const entry of entries) {
-        const templateIndex = path.join(templatesRoot, entry.name, 'index.ts')
-        if (!existsSync(templateIndex)) {
-            problems.push(`templates/${entry.name}：缺少 index.ts`)
-            continue
-        }
-        const content = readFileSync(templateIndex, 'utf8')
-        for (const required of ['shared/envelope', 'shared/error-normalizer', 'shared/request-log', 'createHttpFunction']) {
-            if (!content.includes(required)) {
-                problems.push(`templates/${entry.name}/index.ts 未使用 ${required}`)
-            }
-        }
-    }
-    return problems
-}
-
-/** 规则 6：函数目录命名（小写、可含连字符；模板以下划线开头） */
+/** 规则 5：函数目录命名（小写、可含连字符；不参与构建的目录以下划线开头） */
 function checkNaming() {
     const problems = []
     for (const entry of readdirSync(functionsRoot, { withFileTypes: true })) {
@@ -239,7 +211,7 @@ function checkNaming() {
 }
 
 /**
- * 规则 7：函数之间不得相互引用。
+ * 规则 6：函数之间不得相互引用。
  * 按 import 说明符解析真实路径后判断是否落在其它函数目录内，避免误判 shared/middleware；
  * 共享能力应上收到 shared/，无法共享的字段（如业务动作数量）从响应里移除。
  */
@@ -276,10 +248,10 @@ function checkFunctionIsolation() {
 }
 
 /**
- * 规则 8：package.json 清单有效。
- * 必须可解析、非模板目录的 name 与目录名一致、main 若声明则指向真实存在的文件——
+ * 规则 7：package.json 清单有效。
+ * 必须可解析、可部署目录的 name 与目录名一致、main 若声明则指向真实存在的文件——
  * 早期「单文件产物」布局曾残留 `../../dist/<fn>.js` 这类死链，纯结构检查抓不到，只能靠规则兜住。
- * 模板目录跳过 name 校验（模板改名是预期行为），但仍校验 main。
+ * 以下划线开头的不部署目录跳过 name 校验，但仍校验 main。
  */
 function checkManifest() {
     const problems = []
@@ -311,7 +283,7 @@ function checkManifest() {
 }
 
 /**
- * 规则 9：关键脚本必须经 CLI。
+ * 规则 8：关键脚本必须经 CLI。
  * build / deploy / verify:bundle / check:standards 若绕过 cbf 直连脚本，
  * 会丢掉统一退出码、`--json` 契约与失败时的脱敏输出，CI 判定与本地行为随之分叉。
  */
@@ -341,7 +313,7 @@ function checkScriptEntry() {
 }
 
 /**
- * 规则 10：CLI 不得依赖业务代码。
+ * 规则 9：CLI 不得依赖业务代码。
  * `packages/cli` 一旦 import `cloudfunctions/**`，工具链就与具体业务绑死，换项目复用时必然失败；
  * 它只应依赖 `scripts/` 的通用工具与 `packages/runtime` 的类型。
  */
@@ -368,13 +340,11 @@ const RULES = [
     ['共享层边界', checkSharedBoundary],
     ['运行时纯净', checkRuntimePurity],
     ['契约一致', checkContractDrift],
-    ['模板规范', checkTemplateUsage],
     ['目录命名', checkNaming],
     ['函数间隔离', checkFunctionIsolation],
     ['清单有效性', checkManifest],
     ['脚本入口', checkScriptEntry],
     ['CLI 边界', checkCliBoundary],
-    ['模板注册表', validateTemplates],
 ]
 
 /**

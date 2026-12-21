@@ -16,12 +16,15 @@ import { type HttpGuard, runGuards } from './middleware-chain'
 import { createRequestId as defaultRequestId } from './security/crypto'
 import { runSideEffectDetached, runSideEffectSafely } from './security/fail-safe'
 import type { CloudFunctionRequest, DispatchResult, HttpResponse, RequestScopeBase } from './http/types'
-import { failEnvelope, internalEnvelope } from '../shared/envelope'
+import { internalResponse } from '../shared/envelope'
+import { parseFunctionContext, type FunctionContext } from '../shared/function-context'
 
 /** 作用域种子：解析之前即可确定的请求级元信息 */
 export interface ScopeSeed {
     readonly requestId: string
     readonly startedAt: number
+    /** 官方 V4 parseContext 归一后的平台上下文；无 context 时为空对象 */
+    readonly context?: FunctionContext
 }
 
 /** 完成钩子入参：供业务写请求日志，不含原始请求体与请求头 */
@@ -139,12 +142,7 @@ function renderFallbackResponse<TPayload, TScope extends RequestScopeBase>(
 ): HttpResponse {
     const result: DispatchResult<TPayload> = {
         status: 500,
-        payload: failEnvelope(scope.requestId, null, {
-            code: 'INTERNAL_ERROR',
-            errcode: null,
-            message: '请求处理失败',
-            retryable: false,
-        }, { attempts: 0, durationMs: Date.now() - scope.startedAt }) as TPayload,
+        payload: internalResponse(scope.requestId, '请求处理失败') as TPayload,
     }
     const headers = collectResponseHeaders<TPayload, TScope>(
         requestOrigin, resolveValidatedOrigins(corsOrigins), resolveResponseHeaders, result, scope,
@@ -169,7 +167,7 @@ async function runCompletionHook<TPayload, TScope extends RequestScopeBase>(
 }
 
 /**
- * 渲染响应：自定义出口抛错时回落到六字段兜底包络，保证出口永不抛到平台。
+ * 渲染响应：自定义出口抛错时回落到 V4 四字段兜底包络，保证出口永不抛到平台。
  * 兜底不能用业务载荷直接序列化——原始出口的载荷（XML/纯文本）不是包络形状。
  */
 function renderSafely<TPayload, TScope extends RequestScopeBase>(
@@ -179,10 +177,7 @@ function renderSafely<TPayload, TScope extends RequestScopeBase>(
     try {
         return render(input)
     } catch {
-        const envelope = internalEnvelope(input.scope.requestId, '响应渲染失败', {
-            attempts: 0,
-            durationMs: Date.now() - input.scope.startedAt,
-        })
+        const envelope = internalResponse(input.scope.requestId, '响应渲染失败')
         return renderResponse(500, envelope, input.extraHeaders, input.securityHeaders)
     }
 }
@@ -229,7 +224,7 @@ export function createHttpFunction<TScope extends RequestScopeBase, TPayload>(
             requestId = ''
         }
         const startedAt = Date.now()
-        const seed: ScopeSeed = { requestId, startedAt }
+        const seed: ScopeSeed = { requestId, startedAt, context: parseFunctionContext(runtimeContext) }
         // 日志所需的方法与路径在解析前给空串，解析成功后由归一化请求覆盖
         let requestMethod = ''
         let requestPath = ''

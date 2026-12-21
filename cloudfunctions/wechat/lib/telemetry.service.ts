@@ -22,13 +22,13 @@ export interface CompletionInput {
 /** 请求日志记录器：结构化单行输出，不落请求体与密钥 */
 const logRequest = createConsoleRequestLogger('wechat')
 
-/** 从载荷提取日志与审计共用的错误字段，原始响应视为成功 */
+/** 从载荷提取日志与审计共用的错误字段，原始响应视为成功；V4 包络无 errcode，审计该字段恒为 null */
 function extractErrorCodes(payload: WechatPayload): { errorCode: string | null; errcode: number | null; isOk: boolean } {
     if (isRawPayload(payload)) return { errorCode: null, errcode: null, isOk: true }
     return {
-        errorCode: payload.error?.code ?? null,
-        errcode: payload.error?.errcode ?? null,
-        isOk: payload.ok,
+        errorCode: payload.code ?? null,
+        errcode: null,
+        isOk: payload.code === undefined,
     }
 }
 

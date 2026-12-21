@@ -1,4 +1,4 @@
-# 云函数中间件（cloudbase/packages/runtime/src/middleware）
+# 云函数中间件（packages/runtime/src/middleware）
 
 云函数共享源码层：顶层提供 HTTP 传输能力（事件归一、请求解析、统一响应、来源 IP、前置守卫链、入口编排）与通用安全原语（摘要 / HMAC / 常量时间比较 / 随机标识 / 日志脱敏 / 实例滑动窗口计数 / 实例锁定表 / TTL 缓存 / 副作用安全执行 / 认证头解析 / 请求方法校验）；`security/` 提供锁定表与治理工厂，把窗口计数、幂等、配额、熔断等横切机制收口，业务侧只注入阈值、存储、错误与文案。业务函数直接 import 复用，不得各自再实现一份主流程或安全工具。
 
@@ -11,11 +11,11 @@
 ```
 middleware/
 ├── index.ts               # 汇总出口（例外：server.ts 直连 http/server，不经此入口）
-├── app-factory.ts         # createHttpFunction：解析 → 守卫 → 分发 → 错误归一 → 日志 → 响应（入口第二参数透传 createScope）
+├── app-factory.ts         # createHttpFunction / createBaseScope：解析 → 守卫 → 分发 → 错误归一 → 日志 → 响应（入口第二参数透传 createScope）
 ├── middleware-chain.ts    # runGuards / HttpGuard：前置守卫串行链
 ├── errors.ts              # HttpInputError：400 缺省，405 由方法校验指定
 ├── guards.ts              # isRecord：排除 null 与数组的普通对象收窄
-├── bounded-table.ts       # DEFAULT_MAX_ENTRIES + evictOldestEntry：有界表共享容量与淘汰
+├── bounded-table.ts       # DEFAULT_MAX_ENTRIES + evictOldestEntry / upsertLruEntry：有界表共享容量与淘汰
 ├── cache/
 │   └── ttl-cache.ts       # createTtlCache：有效期判定 + stale 兜底 + 主动失效 + LRU 淘汰
 ├── http/
@@ -41,7 +41,7 @@ middleware/
 
 ## 依赖与配置
 
-- 运行时依赖：仅 Node 内置 `node:crypto`（请求标识、摘要、HMAC、常量时间比较）、`node:http`（Web 函数直连适配层）与 `Buffer`，无第三方包，`package.json` 无需新增依赖。
+- 运行时依赖：Node 内置 `node:crypto`（请求标识、摘要、HMAC、常量时间比较）、`node:http`（Web 函数直连适配层）、`node:net`（来源 IP 的 `isIP` 判定）与 `Buffer`；另有第三方依赖 `@cloudbase/js-sdk`（根 `package.json` 声明为 `4.1.0-beta.3`），由 `shared/function-context.ts` 的 `parseFunctionContext` 使用，并经入口工厂在构造 `ScopeSeed.context` 时调用。依赖已在根目录统一安装，本包无需单独添加。
 - 构建依赖：无需改动 `scripts/build/build-functions.mjs`；esbuild 的 `bundle` 会自动把相对路径 import 的 TS 源码内联。
 - 类型检查：根 `tsconfig.json` 的 `include` 已加入 `packages/runtime/src/**/*.ts`；函数自身的 `tsconfig.json` 按所在层级把 `rootDir` 指向仓库根。
 - 环境变量：中间件自身不读取任何环境变量；需要环境配置的能力（来源 IP 字段名、设备鉴权主密钥与签名窗口）由业务通过配置对象或选项注入。

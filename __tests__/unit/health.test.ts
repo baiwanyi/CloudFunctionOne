@@ -1,16 +1,17 @@
 /**
- * 健康检查单元测试：入口包络、安全响应头、单调耗时与配置探针密钥校验。
+ * 健康检查单元测试：入口包络、安全响应头与配置探针密钥校验。
  * 复用约定：直接调用入口并断言可观察结果，不启动真实服务、不连数据库；
  * 配置相关场景借 vi.resetModules 重新求值按进程缓存的探针。
- * 关键约束：所有分支必须是六字段包络且不回显内部细节；异常路径仍记录耗时；
+ * 关键约束：所有分支必须是 V4 四字段包络且不回显内部细节；
  * 非规范 base64 密钥不得误判为就绪。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HealthData } from '../../cloudfunctions/health/lib/response'
 import type { HttpResponse } from '../../packages/runtime/src/middleware/http/types'
-import type { Envelope } from '../../packages/runtime/src/shared/envelope'
+import type { FunctionResponse } from '../../packages/runtime/src/shared/envelope'
 
-const ENVELOPE_KEYS = ['action', 'data', 'error', 'meta', 'ok', 'requestId']
+const SUCCESS_KEYS = ['requestId', 'result']
+const FAILURE_KEYS = ['code', 'message', 'requestId']
 const HEALTH_DATA_KEYS = ['isConfigReady', 'serverTime', 'windowSeconds']
 
 /** 载入入口：重置模块以隔离按进程缓存的配置探针 */
@@ -20,11 +21,19 @@ async function loadMain(): Promise<(event: unknown) => Promise<HttpResponse>> {
     return entry.main
 }
 
-/** 解析响应体并断言六字段包络 */
-function readEnvelope(response: HttpResponse): Envelope<HealthData> {
-    const body = JSON.parse(response.body) as Envelope<HealthData>
-    expect(Object.keys(body).sort()).toEqual(ENVELOPE_KEYS)
-    return body
+/** 解析响应体为四字段包络 */
+function readEnvelope(response: HttpResponse): FunctionResponse<HealthData> {
+    return JSON.parse(response.body) as FunctionResponse<HealthData>
+}
+
+/** 断言成功包络：只带 requestId 与 result */
+function expectSuccessKeys(body: FunctionResponse<HealthData>): void {
+    expect(Object.keys(body).sort()).toEqual(SUCCESS_KEYS)
+}
+
+/** 断言失败包络：只带 code/message/requestId */
+function expectFailureKeys(body: FunctionResponse<HealthData>): void {
+    expect(Object.keys(body).sort()).toEqual(FAILURE_KEYS)
 }
 
 afterEach(() => {
@@ -37,14 +46,12 @@ describe('健康检查入口', () => {
 
         expect(response.statusCode).toBe(200)
         const body = readEnvelope(response)
-        expect(body.ok).toBe(true)
-        expect(body.action).toBeNull()
-        expect(body.error).toBeNull()
-        if (body.data === null) throw new Error('成功响应必须携带健康数据')
-        expect(Object.keys(body.data).sort()).toEqual(HEALTH_DATA_KEYS)
-        expect(body.data.isConfigReady).toBe(true)
-        expect(body.data.windowSeconds).toBe(300)
-        expect(typeof body.data.serverTime).toBe('number')
+        expectSuccessKeys(body)
+        if (body.result === undefined) throw new Error('成功响应必须携带健康数据')
+        expect(Object.keys(body.result).sort()).toEqual(HEALTH_DATA_KEYS)
+        expect(body.result.isConfigReady).toBe(true)
+        expect(body.result.windowSeconds).toBe(300)
+        expect(typeof body.result.serverTime).toBe('number')
     })
 
     it('未知路径返回 404 与 NOT_FOUND', async () => {
@@ -52,9 +59,8 @@ describe('健康检查入口', () => {
 
         expect(response.statusCode).toBe(404)
         const body = readEnvelope(response)
-        expect(body.ok).toBe(false)
-        expect(body.data).toBeNull()
-        expect(body.error?.code).toBe('NOT_FOUND')
+        expectFailureKeys(body)
+        expect(body.code).toBe('NOT_FOUND')
     })
 
     it('方法不符返回 405 与允许方法', async () => {
@@ -62,10 +68,9 @@ describe('健康检查入口', () => {
 
         expect(response.statusCode).toBe(405)
         const body = readEnvelope(response)
-        expect(body.ok).toBe(false)
-        expect(body.data).toBeNull()
-        expect(body.error?.code).toBe('METHOD_NOT_ALLOWED')
-        expect(body.error?.message).toContain('GET')
+        expectFailureKeys(body)
+        expect(body.code).toBe('METHOD_NOT_ALLOWED')
+        expect(body.message).toContain('GET')
     })
 
     it('配置缺失时仍返回 200 且 isConfigReady=false', async () => {
@@ -74,9 +79,9 @@ describe('健康检查入口', () => {
 
         expect(response.statusCode).toBe(200)
         const body = readEnvelope(response)
-        expect(body.ok).toBe(true)
-        if (body.data === null) throw new Error('配置缺失仍须返回健康数据')
-        expect(body.data.isConfigReady).toBe(false)
+        expectSuccessKeys(body)
+        if (body.result === undefined) throw new Error('配置缺失仍须返回健康数据')
+        expect(body.result.isConfigReady).toBe(false)
     })
 
     it('所有响应头都带完整 HSTS 且不含被弱化的覆盖值', async () => {
@@ -92,15 +97,7 @@ describe('健康检查入口', () => {
     })
 })
 
-describe('单调耗时', () => {
-    it('成功包络的 durationMs 为非负有限数', async () => {
-        const response = await (await loadMain())({ httpMethod: 'GET', path: '/health', headers: {} })
-        const body = readEnvelope(response)
-
-        expect(Number.isFinite(body.meta.durationMs)).toBe(true)
-        expect(body.meta.durationMs).toBeGreaterThanOrEqual(0)
-    })
-
+describe('方法允许的响应头', () => {
     it('405 分支的 Allow 头声明允许方法', async () => {
         const response = await (await loadMain())({ httpMethod: 'POST', path: '/health', headers: {} })
 

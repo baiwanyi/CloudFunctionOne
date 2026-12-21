@@ -8,20 +8,15 @@
  * 任务本身仍需幂等——执行跨越时间片边界时可能被下一时间片的实例再次进入。
  */
 import { normalizeTimerEvent, type TimerEvent } from './timer'
+import type { TaskLockStore } from 'cloudsdkone/contracts'
 import { createRequestId } from '../middleware/security/crypto'
 import { runSideEffectSafely } from '../middleware/security/fail-safe'
 import { sanitizeText } from '../middleware/security/sanitize'
 
+export type { TaskLockStore } from 'cloudsdkone/contracts'
+
 /** 任务名白名单：用于拼装存储主键，避免冒号等分隔符进入平台受限的键空间 */
 const TASK_NAME_PATTERN = /^[A-Za-z0-9_-]+$/u
-
-/** 时间片认领存储适配器：由调用方注入，方法语义与 PG 键值 Store 对齐 */
-export interface TaskLockStore {
-    /** 记录不存在或已过期时创建并返回 true，记录中保存 owner 供条件释放 */
-    readonly tryAcquire: (id: string, owner: string, expiresAt: number) => Promise<boolean>
-    /** 条件删除：仅当记录仍属于 owner 时删除，返回是否删除成功 */
-    readonly release: (id: string, owner: string) => Promise<boolean>
-}
 
 /** 任务执行上下文 */
 export interface TaskContext {

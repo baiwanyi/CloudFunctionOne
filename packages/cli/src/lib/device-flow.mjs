@@ -2,7 +2,8 @@
  * 设备链路端到端探测：签发配对码 → 配对 → 换会话 → 设备列表 → 续期 → 宽限期重试 → 吊销 → 吊销后校验。
  * 复用约定：只依赖 node:crypto 与 fetch，不引入 SDK；签名规范化串与 packages/device-auth 逐字符一致，
  * 因此本探测通过即等价于客户端 proxySigner 可对接。
- * 关键约束：只输出状态码与错误码，绝不打印配对码、设备凭据、会话令牌明文；
+ * 关键约束：响应按 V4 四字段包络解析，业务数据只读 result、失败码读顶层 code；
+ * 只输出状态码与错误码，绝不打印配对码、设备凭据、会话令牌明文；
  * 前置依赖步骤（签发、配对、换会话）失败即中止，后续步骤无法独立执行；
  * 结束时自行吊销测试设备，避免留下残留。
  */
@@ -10,7 +11,8 @@ import { createHash, createHmac, randomBytes } from 'node:crypto'
 
 /** 签名与配对用的固定常量：与 device-auth 契约保持一致 */
 const NONCE_BYTES = 16
-const ENVELOPE_FIELDS = ['ok', 'requestId', 'action', 'data', 'error', 'meta']
+/** V4 四字段包络：成功带 result，失败带 code/message，requestId 恒在 */
+const ENVELOPE_FIELDS = ['code', 'message', 'result', 'requestId']
 
 /** SHA-256 十六进制摘要 */
 function sha256Hex(value) {
@@ -61,12 +63,37 @@ function buildSignatureHeaders(secret, clientId, rawBody) {
 }
 
 /**
+ * 判定是否为合法 V4 包络：允许字段白名单、requestId 非空、成功 result 与失败 code/message 二选一。
+ * @param {unknown} payload 解析后的响应体
+ * @returns {boolean}
+ */
+function isV4Envelope(payload) {
+    if (payload === null || typeof payload !== 'object') return false
+    const fields = Object.keys(payload)
+    if (fields.some((field) => !ENVELOPE_FIELDS.includes(field))) return false
+    if (typeof payload.requestId !== 'string' || payload.requestId.length === 0) return false
+    const hasResult = 'result' in payload
+    const hasCode = typeof payload.code === 'string' && payload.code.length > 0
+    const hasMessage = typeof payload.message === 'string' && payload.message.length > 0
+    return hasResult !== hasCode && (!hasCode || hasMessage)
+}
+
+/**
  * 发送请求并尽力解析 JSON。
  * @param {string} base 已归一的路由基址
  * @param {string} method HTTP 方法
  * @param {string} path 相对路径（以 / 开头）
  * @param {{ body?: string, headers?: Record<string, string> }} options 请求体与附加头
  */
+/** 尽力解析 JSON，失败返回 null */
+function parsePayload(text) {
+    try {
+        return JSON.parse(text)
+    } catch {
+        return null
+    }
+}
+
 async function sendRequest(base, method, path, options = {}) {
     const response = await fetch(`${base}${path}`, {
         method,
@@ -75,14 +102,8 @@ async function sendRequest(base, method, path, options = {}) {
         ...(options.body === undefined ? {} : { body: options.body }),
     })
     const text = await response.text()
-    let payload = null
-    try {
-        payload = JSON.parse(text)
-    } catch {
-        payload = null
-    }
-    const hasEnvelope = payload !== null && typeof payload === 'object'
-        && ENVELOPE_FIELDS.every((field) => field in payload)
+    const payload = parsePayload(text)
+    const hasEnvelope = isV4Envelope(payload)
     return { status: response.status, payload, hasEnvelope }
 }
 
@@ -113,9 +134,8 @@ function deleteWithBearer(base, path, token) {
 
 /** 单步结果：名称、是否通过、可展示的细节（不含敏感值） */
 function summarize(status, payload, extra) {
-    const error = payload !== null && typeof payload === 'object' ? payload.error : null
-    const code = error !== null && typeof error === 'object'
-        ? `code=${String(error.code ?? '-')}`
+    const code = payload !== null && typeof payload === 'object' && typeof payload.code === 'string' && payload.code.length > 0
+        ? `code=${payload.code}`
         : 'code=ok'
     return extra === undefined ? `status=${status} ${code}` : `status=${status} ${code} ${extra}`
 }
@@ -137,9 +157,9 @@ export async function runDeviceFlow({ base, apiKey, group, deviceName = 'cbf-smo
     const issued = await sendRequest(root, 'POST', '/', {
         body: JSON.stringify({ action: 'pairingCode.issue', credential: apiKey, group }),
     })
-    const pairingCode = issued.payload?.data?.code
+    const pairingCode = issued.payload?.result?.code
     const hasCode = typeof pairingCode === 'string'
-    record('签发配对码', issued.status === 200 && issued.payload?.ok === true && hasCode, summarize(issued.status, issued.payload, `group=${group}`))
+    record('签发配对码', issued.status === 200 && issued.hasEnvelope && hasCode, summarize(issued.status, issued.payload, `group=${group}`))
     if (!hasCode) {
         return { steps, isAllPassed: false }
     }
@@ -148,35 +168,35 @@ export async function runDeviceFlow({ base, apiKey, group, deviceName = 'cbf-smo
     const paired = await sendRequest(root, 'POST', '/device/auth.pair', {
         body: JSON.stringify({ pairingCode, deviceName }),
     })
-    const clientId = paired.payload?.data?.clientId
-    const clientSecret = paired.payload?.data?.clientSecret
+    const clientId = paired.payload?.result?.clientId
+    const clientSecret = paired.payload?.result?.clientSecret
     const hasCredential = typeof clientId === 'string' && typeof clientSecret === 'string'
-    record('配对', paired.status === 200 && hasCredential, summarize(paired.status, paired.payload))
+    record('配对', paired.status === 200 && paired.hasEnvelope && hasCredential, summarize(paired.status, paired.payload))
     if (!hasCredential) {
         return { steps, isAllPassed: false }
     }
 
     // 3. 换会话：签名头覆盖原始请求体
     const session = await postSigned(root, '/device/auth.session', {}, { clientId, clientSecret })
-    const sessionToken = session.payload?.data?.sessionToken
-    const refreshToken = session.payload?.data?.refreshToken
+    const sessionToken = session.payload?.result?.sessionToken
+    const refreshToken = session.payload?.result?.refreshToken
     const hasSession = typeof sessionToken === 'string' && typeof refreshToken === 'string'
-    record('换会话', session.status === 200 && hasSession, summarize(session.status, session.payload))
+    record('换会话', session.status === 200 && session.hasEnvelope && hasSession, summarize(session.status, session.payload))
     if (!hasSession) {
         return { steps, isAllPassed: false }
     }
 
     // 4. 设备列表：验证 Bearer 会话与按设备的会话计数
     const listed = await getWithBearer(root, '/device/auth.devices', sessionToken)
-    const devices = Array.isArray(listed.payload?.data?.devices) ? listed.payload.data.devices : []
+    const devices = Array.isArray(listed.payload?.result?.devices) ? listed.payload.result.devices : []
     const self = devices.find((item) => item.clientId === clientId)
-    record('设备列表', listed.status === 200 && self !== undefined,
+    record('设备列表', listed.status === 200 && listed.hasEnvelope && self !== undefined,
         summarize(listed.status, listed.payload, `数量=${String(devices.length)} 自身会话数=${String(self?.activeSessions ?? '-')}`))
 
     // 5. 续期轮换：旧 refreshToken 应被撤销并签出新会话
     const refreshed = await postSigned(root, '/device/auth.refresh', { refreshToken }, { clientId, clientSecret })
-    const rotatedSession = refreshed.payload?.data?.sessionToken
-    record('续期轮换', refreshed.status === 200 && typeof rotatedSession === 'string', summarize(refreshed.status, refreshed.payload))
+    const rotatedSession = refreshed.payload?.result?.sessionToken
+    record('续期轮换', refreshed.status === 200 && refreshed.hasEnvelope && typeof rotatedSession === 'string', summarize(refreshed.status, refreshed.payload))
     if (typeof rotatedSession !== 'string') {
         // 续期失败即中止，但仍须吊销已配对设备
         const fallbackRevoke = await deleteWithBearer(root, `/device/auth.devices/${encodeURIComponent(clientId)}`, sessionToken)

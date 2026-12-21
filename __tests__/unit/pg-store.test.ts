@@ -28,7 +28,7 @@ import {
     DEFAULT_PG_KV_TABLE,
     type PgKvStore,
     type PgStoreExecutor,
-} from '../../sdk/modules/pg'
+} from 'cloudsdkone/modules/pg'
 
 /** 模拟时间流逝的测试时钟 */
 function createClock(): { readonly now: () => number; readonly advance: (ms: number) => void } {

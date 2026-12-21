@@ -1,7 +1,7 @@
 /**
  * 请求日志落库服务：把共享 RequestLogEntry 写入 cb_request_logs，保留控制台日志之外的可审计副本。
  * 复用约定：字段取自 shared/request-log 的固定标量集合，写入复用 lib/store 的 insertDoc；
- * 集合名、TTL 与索引口径沿用 docs/deployment.md 既有约定（主键 requestId、TTL 30 天、clientId + createdAt）。
+ * 集合名、TTL 与索引口径沿用 README.md 第七节既有约定（主键 requestId、TTL 30 天、clientId + createdAt）。
  * 关键约束：不写请求体、请求头、令牌与环境变量；主键冲突时 insertDoc 返回 false 属正常幂等分支；
  * 写入失败由 onCompleted 的 fail-safe 钩子吞掉，不得影响已生成的响应。
  */

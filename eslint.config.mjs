@@ -118,7 +118,7 @@ export default defineConfig([
     },
     {
         // 云函数与中间件禁止直接读环境变量：前者统一经 lib/config.ts 收口，后者由调用方注入；
-        // sdk/ 的 NODE_ENV 判定与 scripts/ 运维脚本属既定例外，不纳入本规则
+        // cloudsdkone 的 NODE_ENV 判定与 scripts/ 运维脚本属既定例外，不纳入本规则
         files: ['cloudfunctions/**/*.ts', 'packages/runtime/src/**/*.ts', 'packages/device-auth/src/**/*.ts'],
         ignores: ['cloudfunctions/*/lib/config.ts'],
         rules: {

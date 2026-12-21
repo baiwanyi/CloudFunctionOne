@@ -6,6 +6,9 @@
  * 避免 TTL 边界重建文档后减出负计数导致超发；稀缺档走「预留 → 执行 → 回滚」，
  * 回滚句柄捕获原主键，跨日调用也能定位到同一份计数文档。
  */
+import type { QuotaStore } from 'cloudsdkone/contracts'
+
+export type { QuotaStore } from 'cloudsdkone/contracts'
 
 /** 配额档位：具体取值由调用方定义 */
 export type QuotaTier = string
@@ -13,22 +16,6 @@ export type QuotaTier = string
 /** 配额记录：由存储适配器收窄后返回 */
 export interface QuotaCount {
     readonly count: number
-}
-
-/** 配额存储适配器：由业务注入 */
-export interface QuotaStore {
-    readonly get: (id: string) => Promise<Record<string, unknown> | null>
-    readonly insert: (id: string, value: Record<string, unknown>) => Promise<boolean>
-    readonly inc: (id: string, field: string, delta: number, initial: Record<string, unknown>) => Promise<void>
-    readonly incWhereLessThan: (
-        id: string,
-        field: string,
-        delta: number,
-        limit: number,
-    ) => Promise<number>
-    /** 条件自减：仅当文档存在且 field > 0 时减 1，返回 1 表示成功；不创建文档 */
-    readonly decIfExists: (id: string, field: string) => Promise<number>
-    readonly remove: (id: string) => Promise<number>
 }
 
 /** 配额工厂选项 */

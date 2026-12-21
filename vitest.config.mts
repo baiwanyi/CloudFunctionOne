@@ -5,7 +5,7 @@
  * tus / proper-lockfile / graceful-fs 依赖链，在测试进程内与运行时冲突。
  * 关键约束：集成测试使用独立配置（vitest.integration.config.mts），不受此处 alias 影响；
  * 本配置同时承载 unit 覆盖率（`--coverage` 时输出到 coverage-unit/），覆盖率目标为共享层源码
- * 与对外 SDK 源码，与集成覆盖率分开判定。
+ * 与 workspace 包 cloudsdkone 的源码，与集成覆盖率分开判定。
  */
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
@@ -36,7 +36,7 @@ export default defineConfig({
                 'packages/device-auth/src/**/*.ts',
                 'packages/runtime/src/**/*.ts',
                 'packages/wechat-mini/src/**/*.ts',
-                'sdk/**/*.ts',
+                '../cloudsdkone/**/*.ts',
             ],
         },
     },

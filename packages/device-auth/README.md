@@ -35,13 +35,15 @@ import {
 } from '../../packages/device-auth/src'
 ```
 
-**子路径导出**（不在主入口）：
+**子路径导出**（可从子路径直接导入；其中部分符号也由主入口重导出）：
 
 | 路径 | 导出内容 |
 |---|---|
-| `src/constants` | `SELF_SERVICE_ACTIONS`、有效期/阈值常量、状态码表 |
-| `src/crypto` | `createToken`、`randomHex`、`sha256Hex` 的转发 |
-| `src/signature` | `assertSignatureShape`、`readClientSecrets`、`isSignatureValid` |
+| `src/constants` | `DEFAULT_DEVICE_ACTIONS`、`SELF_SERVICE_ACTIONS`、`DEFAULT_DAILY_QUOTA`、`SESSION_TTL_SECONDS`、`REFRESH_TTL_SECONDS`、`PAIRING_TTL_MS`、`REFRESH_GRACE_MS`、`MAX_SESSIONS_PER_DEVICE`、`TOUCH_INTERVAL_MS`、`FAILURE_WINDOW_MS`、`LOCK_DURATION_MS`、`MAX_SIGNATURE_FAILURES`、`NONCE_LENGTH`、`SIGNATURE_LENGTH`、`DEVICE_NAME_MAX_LENGTH`、`CLIENT_ID_PATTERN`、`TIMESTAMP_PATTERN`、`STATUS_BY_CODE`、`DEGRADED_STATUS` |
+| `src/crypto` | `CryptoFormatError`、`SecretDecryptError`、`parseMasterKey`、`encryptSecret`、`decryptSecret`，以及 `createToken`、`randomHex`、`sha256Hex` 的转发 |
+| `src/signature` | `assertSignatureShape`、`readClientSecrets`、`buildSignatureCanonical`、`isSignatureValid` |
+| `src/session-manager` | `createSessionManager`、`SessionManager` |
+| `src/messages` | `AUTH_MESSAGES`、`SIGNATURE_MESSAGES`、`SESSION_MESSAGES`、`LIFECYCLE_MESSAGES` |
 
 **最小装配**：
 
@@ -65,9 +67,10 @@ const verification = createDeviceAuthVerification(config, store, lifecycle)
 | `pairDevice` | `pairingCode: string, deviceName: string` | `Promise<PairingResult>` | 领取配对码并签发设备凭据；设备名按码点清洗至 40 字符 |
 | `createSession` | `clientId: string, deviceId: string, ua: string` | `Promise<SessionGrant>` | 为已验签设备签发会话令牌与刷新令牌；UA 清洗后落库 |
 | `refreshSession` | `refreshToken: string, ua: string` | `Promise<SessionGrant>` | 用刷新令牌轮换会话；旧会话立即作废 |
+| `refreshSessionForClient` | `expectedClientId: string, refreshToken: string, ua: string` | `Promise<SessionGrant>` | 带归属校验的轮换：先确认刷新令牌所属 `clientId` 与 `expectedClientId` 一致，不一致抛 `AUTH_FORBIDDEN`，一致后按 `refreshSession` 正常轮换 |
 | `revokeSession` | `sessionId: string`（令牌 SHA-256 摘要） | `Promise<void>` | 吊销单个会话 |
 | `revokeAllSessions` | `clientId: string` | `Promise<void>` | 吊销设备全部活跃会话 |
-| `disableClient` | `clientId: string` | `Promise<void>` | 停用设备、失效档案缓存并吊销全部会话 |
+| `disableClient` | `clientId: string` | `Promise<void>` | 停用设备：仅当 `updateDoc` 返回 1（确实更新）才失效档案缓存并吊销全部会话；返回非 1 时直接结束，不做后续处理 |
 | `readClient` | `clientId: string` | `Promise<ClientRecord \| null>` | 读取设备档案，走调用方注入的缓存 |
 | `promoteNextSecret` | `clientId: string` | `Promise<boolean>` | 主密钥轮换后，把已就绪的下一槽凭据提升为当前槽 |
 | `touchSession` | `sessionId: string, lastSeenAt: number` | `Promise<void>` | 按 60 秒节流更新会话活跃时间 |
@@ -77,10 +80,30 @@ const verification = createDeviceAuthVerification(config, store, lifecycle)
 ### 2.2 行为约定
 
 - **配对**：码长 8 位，字符集 `A-HJ-NP-Z2-9`；过期判断与「未使用」一并进入原子占位条件；`clientId` 冲突时换号重试，三次失败回滚占位。
-- **会话**：会话令牌 2 小时有效，刷新令牌 30 天有效；每设备最多 3 个活跃会话，按最旧优先撤销超额会话。
-- **轮换**：先写新会话再撤销旧会话；轮换后 60 秒内重复提交旧刷新令牌按「客户端未收到响应」处理，同一旧令牌仅允许一次安全重试；超出宽限期或重试名额耗尽即吊销该设备全部会话。
+- **会话**：会话令牌 2 小时有效，刷新令牌 30 天有效；每设备最多 3 个活跃会话，按最旧优先撤销超额会话；宽限期内的安全重试不复核上限，避免误伤首次刷新已返回给客户端的会话。
+- **轮换**：先写新会话再撤销旧会话；轮换后 60 秒内重复提交旧刷新令牌按「客户端未收到响应」处理，同一旧令牌仅允许一次安全重试。宽限期内名额被并发占用或并发竞争失败时，抛 `AUTH_INVALID`（`retryable=true`）要求稍后重试，不吊销任何会话；仅在超出宽限期、名额耗尽且回读确认非宽限期，或判定为泄露/超窗时，才吊销该设备全部会话。
 - **凭据**：`clientSecret` 与 `refreshToken` 只返回给调用方一次，库中仅保存密文/摘要。
 - **写操作**：签发会话、续期、登出、吊销设备前，调用方须先对验签结果执行 `assertNotDegraded`。
+
+### 2.3 会话管理器（`src/session-manager`）
+
+生命周期服务把会话簇委托给独立的会话管理器，二者可从子路径单独装配：
+
+```ts
+createSessionManager(collections: DeviceAuthCollections, store: DeviceAuthStore): SessionManager
+```
+
+`createSessionManager` 参数：`collections` 为集合名（含 `sessions`、`clients`），`store` 为注入的存储适配器；返回 `SessionManager` 实例，其方法均返回 `Promise`：
+
+| 方法 | 参数 | 返回值 | 用途 |
+|---|---|---|---|
+| `createSession` | `clientId: string, deviceId: string, ua: string` | `Promise<SessionGrant>` | 新建会话并按最旧优先撤销超额会话 |
+| `refreshSession` | `refreshToken: string, ua: string` | `Promise<SessionGrant>` | 按刷新令牌轮换，含宽限期安全重试与泄露吊销 |
+| `refreshSessionForClient` | `expectedClientId: string, refreshToken: string, ua: string` | `Promise<SessionGrant>` | 先校验刷新令牌归属 `clientId`，再按 `refreshSession` 轮换 |
+| `revokeSession` | `sessionId: string` | `Promise<void>` | 吊销单个会话，过期时间收敛到宽限期 |
+| `revokeAllSessions` | `clientId: string` | `Promise<void>` | 吊销设备全部活跃会话 |
+| `touchSession` | `sessionId: string, lastSeenAt: number` | `Promise<void>` | 按 60 秒节流更新会话活跃时间 |
+| `listActiveSessions` | `clientId: string, direction: 'asc' \| 'desc'` | `Promise<Record<string, unknown>[]>` | 分页读取设备全部活跃会话，每页 100 条、最多 20 页，超出抛 `INTERNAL_ERROR` |
 
 ## 3. 请求校验
 
@@ -91,10 +114,10 @@ const verification = createDeviceAuthVerification(config, store, lifecycle)
 | 方法 | 参数 | 返回值 | 用途 |
 |---|---|---|---|
 | `verifySignatureRequest` | `input: SignatureRequestInput` | `Promise<AuthContext>` | 校验签名头形状、时间窗、双槽凭据、HMAC、锁定状态、设备动作/账号与 nonce 重放 |
-| `verifySessionRequest` | `input: SessionRequestInput` | `Promise<SessionAuthContext>` | 校验 Bearer 会话令牌、设备状态、动作/账号，并异步更新活跃时间 |
+| `verifySessionRequest` | `input: SessionRequestInput` | `Promise<SessionAuthContext>` | 接收原始 `sessionToken`（由调用方从 `Authorization` 头提取），校验会话状态、设备状态、动作/账号，并异步更新活跃时间；不解析或剥离 `Bearer` 前缀 |
 | `toSessionId` | `sessionToken: string` | `string` | 会话令牌转 SHA-256 摘要，作为会话文档主键 |
 | `isActionAllowed` | `patterns: readonly string[], action: string` | `boolean` | 判断动作是否命中白名单（与第 4 节纯函数一致） |
-| `hasIllegalWildcard` | `client: { actions: readonly string[] }` | `boolean` | 判断设备动作配置是否含裸 `*` |
+| `hasIllegalWildcard` | `client: { readonly actions: readonly string[] }` | `boolean` | 判断设备动作配置是否含裸 `*` |
 
 ### 3.2 输入与结果类型
 
@@ -127,7 +150,7 @@ assertNotDegraded(context: AuthContext): void
 
 | 函数 | 参数 | 返回值 | 用途 |
 |---|---|---|---|
-| `isActionAllowed` | `patterns: readonly string[], action: string` | `boolean` | 动作白名单匹配；裸 `*`、空模式、空动作均不匹配 |
+| `isActionAllowed` | `patterns: readonly string[], action: string` | `boolean` | 动作白名单匹配；裸 `*`、空模式、空动作均不匹配，但 `SELF_SERVICE_ACTIONS` 中的 5 个自管理动作即使 `patterns` 为空或仅含裸 `*` 也返回 `true` |
 | `hasIllegalWildcard` | `actions: readonly string[]` | `boolean` | 检查动作配置是否含裸 `*`，用于 fail-closed |
 | `isAccountAllowed` | `accounts: readonly string[], account: string \| null` | `boolean` | 白名单为空表示不限账号；非空时要求账号显式命中 |
 
@@ -135,7 +158,7 @@ assertNotDegraded(context: AuthContext): void
 
 - 精确模式：`pattern === action`。
 - 前缀通配：`foo.*` 或 `foo/*` 匹配 `action === 'foo'`、`action.startsWith('foo.')`、`action.startsWith('foo/')`；不匹配 `foobar/x`。
-- 自管理动作由 `SELF_SERVICE_ACTIONS` 显式枚举，不做前缀放行：
+- 自管理动作由 `SELF_SERVICE_ACTIONS` 显式枚举，命中即直接放行，不依赖 `patterns`（故空模式或裸 `*` 下同样命中），也不做前缀放行：
 
 ```ts
 import { SELF_SERVICE_ACTIONS } from '../../packages/device-auth/src/constants'
@@ -184,14 +207,14 @@ import { SELF_SERVICE_ACTIONS } from '../../packages/device-auth/src/constants'
 
 | 错误类 | 触发场景 |
 |---|---|
-| `CryptoFormatError` | 主密钥或密文格式非法（非规范 base64、版本错误、段数错误） |
-| `SecretDecryptError` | 密文损坏、认证标签不匹配或所有主密钥均无法解密 |
+| `CryptoFormatError` | 仅由 `parseMasterKey` 抛出：主密钥长度错误或非规范 base64（严格解码失败） |
+| `SecretDecryptError` | 由 `decryptSecret` 抛出：密文版本错误、段数错误、非规范 base64、长度错误、认证标签不匹配或所有主密钥均无法解密 |
 
 从 `src/crypto` 还可导入 `createToken()`、`randomHex(byteLength)`、`sha256Hex(input)`；从 `src/signature` 还可导入 `assertSignatureShape(input, windowSeconds)`、`readClientSecrets(client, masterKeys)`、`isSignatureValid(input, secrets, bodyDigest)`，用于自定义校验流程。
 
 ## 7. 错误
 
-`DeviceAuthError` 是本域统一错误类型；`DeviceAuthError.is(error: unknown): boolean` 用于跨 realm 识别。
+`DeviceAuthError` 是本域统一错误类型；静态类型守卫 `static is(error: unknown): error is DeviceAuthError` 用于跨 realm 识别。
 
 | 工厂 | 参数 | 返回值 | 默认 HTTP 状态 |
 |---|---|---|---|
@@ -201,7 +224,7 @@ import { SELF_SERVICE_ACTIONS } from '../../packages/device-auth/src/constants'
 | `rateLimited` | `retryAfterSeconds: number, message: string` | `DeviceAuthError`（`retryable=true`） | 429 |
 | `internalError` | `message: string` | `DeviceAuthError` | 500 |
 
-构造 `new DeviceAuthError(init: DeviceAuthErrorInit)` 时可显式指定 `code`、`message`、`status`、`retryable`、`retryAfterSeconds`、`kind`；`status` 超出 100–599 会抛 `TypeError`。公开字段为 `code / status / retryable / retryAfterSeconds / kind`。
+构造 `new DeviceAuthError(init: DeviceAuthErrorInit)` 时可显式指定 `code`、`message`、`status`、`retryable`、`retryAfterSeconds`、`kind`。默认值：`message` 缺省为 `AUTH_MESSAGES.internal`，`retryable` 缺省为 `false`，`status` 缺省按 `code` 取自 `STATUS_BY_CODE`，`kind` 缺省按 `code` 分类（见下表）。`status` 超出 100–599 会抛 `TypeError`。公开字段为 `code / status / retryable / retryAfterSeconds / kind`。
 
 错误码默认分类：
 
@@ -230,10 +253,20 @@ import { SELF_SERVICE_ACTIONS } from '../../packages/device-auth/src/constants'
 | `MAX_SIGNATURE_FAILURES` | 5 | 签名失败锁定阈值 |
 | `NONCE_LENGTH`、`SIGNATURE_LENGTH` | 32、64 | nonce 与签名十六进制长度 |
 | `DEVICE_NAME_MAX_LENGTH` | 40 | 设备名清洗上限（码点） |
-| `CLIENT_ID_PATTERN`、`TIMESTAMP_PATTERN` | 正则 | 签名头形状校验 |
-| `STATUS_BY_CODE` | 映射表 | 错误码到 HTTP 状态 |
+| `CLIENT_ID_PATTERN` | `/^[A-Za-z0-9_-]{1,64}$/` | 签名头 `clientId` 形状校验 |
+| `TIMESTAMP_PATTERN` | `/^\d{1,12}$/` | 签名头 `timestamp` 形状校验 |
+| `STATUS_BY_CODE` | `{ BAD_REQUEST: 400, AUTH_INVALID: 401, AUTH_REVOKED: 401, AUTH_FORBIDDEN: 403, RATE_LIMITED: 429, INTERNAL_ERROR: 500, CREDENTIAL_INVALID: 500, CONFIG_MISSING: 500 }` | 错误码到 HTTP 状态 |
 | `DEGRADED_STATUS` | 503 | 降级拦截状态 |
-| `SELF_SERVICE_ACTIONS` | 对象 | 自管理动作枚举 |
+| `SELF_SERVICE_ACTIONS` | `{ session: 'device.auth/session', refresh: 'device.auth/refresh', logout: 'device.auth/logout', devices: 'device.auth/devices', revokeDevice: 'device.auth/device/revoke' }` | 自管理动作枚举（见第 4 节） |
+
+**文案常量**（从 `src/messages` 导入，是失败提示的唯一来源；成员除标注为函数的外均为 `string`）：
+
+| 常量 | 成员（名称: 类型） | 用途 |
+|---|---|---|
+| `AUTH_MESSAGES` | `internal: string`、`credentialUndecryptable: string`、`degradedWriteBlocked: string`、`cipherFormat: string`、`cipherUndecryptable: string`、`keyLength(expected: number, actual: number): string` | 通用失败文案；`keyLength` 生成主密钥长度提示 |
+| `SIGNATURE_MESSAGES` | `badHeader: string`、`timestampOutOfWindow: string`、`credentialInvalid: string`、`signatureMismatch: string`、`nonceReplay: string`、`deviceDisabled: string`、`signatureLocked: string`、`illegalActions: string` | 签名校验失败文案 |
+| `SESSION_MESSAGES` | `tokenMissing: string`、`invalid: string`、`incomplete: string`、`revoked: string`、`expired: string`、`deviceMissing: string`、`actionForbidden(action: string): string`、`accountForbidden(account: string \| null): string` | 会话校验与授权失败文案 |
+| `LIFECYCLE_MESSAGES` | `pairingLength: string`、`deviceNameInvalid: string`、`pairingInvalid: string`、`refreshInvalid: string`、`refreshIncomplete: string`、`refreshReused: string`、`refreshConcurrent: string`、`refreshRetry: string`、`deviceDisabled: string`、`refreshExpired: string`、`refreshOwnerMismatch: string`、`touchClient: string`、`touchSession: string`、`missingMasterKey: string`、`clientIdConflict: string` | 配对与生命周期失败文案 |
 
 ## 9. 配置与适配器
 
@@ -252,20 +285,34 @@ import { SELF_SERVICE_ACTIONS } from '../../packages/device-auth/src/constants'
 
 | 方法 | 参数 | 返回值 | 用途 |
 |---|---|---|---|
-| `getDoc` | `collection, id: string` | `Promise<Record<string, unknown> \| null>` | 按主键读取文档 |
+| `getDoc` | `collection: string, id: string` | `Promise<Record<string, unknown> \| null>` | 按主键读取文档 |
 | `queryDocs` | `collection: string, condition: Record<string, unknown>, options: QueryOptions` | `Promise<Record<string, unknown>[]>` | 条件查询 |
-| `countDocs` | `collection: string, condition: Record<string, unknown>` | `Promise<number>` | 条件计数，设备列表用它统计活跃会话 |
-| `setDoc` | `collection, id: string, data: Record<string, unknown>` | `Promise<void>` | 写入或覆盖文档 |
-| `insertDoc` | `collection, id: string, data: Record<string, unknown>` | `Promise<boolean>` | 原子插入，主键冲突返回 `false` |
-| `updateDoc` | `collection, id: string, patch: Record<string, unknown>` | `Promise<number>` | 按主键更新，返回受影响行数 |
+| `countDocs` | `collection: string, condition: Record<string, unknown>` | `Promise<number>` | 条件计数（通用）；本包源码仅声明、未被调用 |
+| `countGroupedDocs` | `collection: string, condition: Record<string, unknown>, field: string` | `Promise<Record<string, number>>` | 按字段分组统计；`listDevices` 用它一次聚合得到各设备活跃会话数 |
+| `setDoc` | `collection: string, id: string, data: Record<string, unknown>` | `Promise<void>` | 写入或覆盖文档 |
+| `insertDoc` | `collection: string, id: string, data: Record<string, unknown>` | `Promise<boolean>` | 原子插入，主键冲突返回 `false` |
+| `updateDoc` | `collection: string, id: string, patch: Record<string, unknown>` | `Promise<number>` | 按主键更新，返回受影响行数 |
 | `updateWhere` | `collection: string, condition: Record<string, unknown>, patch: Record<string, unknown>` | `Promise<number>` | 条件更新 |
-| `updateWhereGt` | `collection, id, field: string, value: number, patch: Record<string, unknown>, extra?: Record<string, unknown>` | `Promise<number>` | 仅当 `field > value` 且满足 `extra` 时更新，用于配对码原子占位 |
-| `appendWhereArray` | `collection, id, field: string, expected: readonly unknown[], values: readonly unknown[]` | `Promise<number>` | 数组 CAS 追加，用于动作白名单 |
+| `updateWhereGt` | `collection: string, id: string, field: string, value: number, patch: Record<string, unknown>, extra?: Record<string, unknown>` | `Promise<number>` | 仅当 `field > value` 且满足 `extra` 时更新，返回 1 表示成功；用于配对码原子占位 |
+| `appendWhereArray` | `collection: string, id: string, field: string, expected: readonly unknown[], values: readonly unknown[]` | `Promise<number>` | 数组 CAS 追加，返回 1 表示成功；用于动作白名单 |
 | `getClient` | `clientId: string` | `Promise<CacheReadResult<ClientRecord>>` | 读取设备档案；`isDegraded=true` 表示使用过期缓存 |
 | `invalidateClientCache` | `clientId: string` | `void` | 失效档案缓存 |
 
-`QueryOptions`：`limit: number`、`skip?: number`、`orderByField?: string`、`orderDirection?: 'asc' \| 'desc'`。
-`CacheReadResult<T>`：`record: T \| null`、`isDegraded: boolean`。
+`QueryOptions`（列表查询选项）：
+
+| 字段 | 类型 | 必填 | 用途 |
+|---|---|---|---|
+| `limit` | `number` | 是 | 每页最大返回条数 |
+| `skip` | `number` | 否 | 跳过的起始偏移 |
+| `orderByField` | `string` | 否 | 排序字段名 |
+| `orderDirection` | `'asc' \| 'desc'` | 否 | 排序方向 |
+
+`CacheReadResult<T>`（带降级标记的读取结果）：
+
+| 字段 | 类型 | 必填 | 用途 |
+|---|---|---|---|
+| `record` | `T \| null` | 是 | 读取到的记录，未命中为 `null` |
+| `isDegraded` | `boolean` | 是 | `true` 表示回源失败、使用过期缓存 |
 
 ### 9.3 `LockoutStore`
 
@@ -273,26 +320,40 @@ import { SELF_SERVICE_ACTIONS } from '../../packages/device-auth/src/constants'
 |---|---|---|---|
 | `get` | `id: string` | `Promise<Record<string, unknown> \| null>` | 读取锁定记录 |
 | `insert` | `id: string, value: Record<string, unknown>` | `Promise<boolean>` | 建零值记录，已存在返回 `false` |
-| `incWhereLessThan` | `id, field: string, delta: number, limit: number` | `Promise<number>` | 仅当 `field < limit` 时自增，返回 1 表示成功 |
-| `updateWhereLt` | `id, field: string, value: number, patch: Record<string, unknown>` | `Promise<number>` | 仅当 `field < value` 时更新 |
+| `incWhereLessThan` | `id: string, field: string, delta: number, limit: number` | `Promise<number>` | 仅当 `field < limit` 时自增，返回 1 表示成功 |
+| `updateWhereLt` | `id: string, field: string, value: number, patch: Record<string, unknown>` | `Promise<number>` | 仅当 `field < value` 时更新 |
 | `update` | `id: string, patch: Record<string, unknown>` | `Promise<number>` | 无条件更新 |
 | `remove` | `id: string` | `Promise<number>` | 删除记录 |
 
 ## 10. 类型索引
 
-| 类型 | 用途 |
-|---|---|
-| `ClientRecord` | 设备档案（标识、组、角色、状态、双槽凭据密文、动作/账号白名单、QPS、日配额） |
-| `SessionRecord` | 会话文档（摘要主键、`refreshHash`、有效期、活跃时间、UA） |
-| `DailyQuota` | 日配额四档：`read` / `write` / `upload` / `publish` |
-| `PairingResult` | 配对结果：`clientId` / `clientSecret` / `accountHints` |
-| `SessionGrant` | 会话授予：`sessionToken` / `sessionExpiresIn` / `refreshToken` / `refreshExpiresIn` |
-| `DeviceDescriptor` | 设备列表项：`clientId` / `deviceName` / `status` / `lastSeenAt` / `activeSessions` |
-| `DeviceAuthCollections` | 集合名：`clients` / `pairings` / `sessions` / `nonces` |
-| `LockoutState` | 锁定状态：`lockedUntil` / `failCount` |
-| `DeviceAuthErrorCode` | 错误码联合类型 |
-| `DeviceAuthErrorKind` | 错误来源分类：`input` / `auth` / `authz` / `quota` / `internal` |
-| `DeviceAuthErrorInit` | 错误构造入参 |
-| `DeviceAuthErrorPayload` | 与共享包络一致的错误载荷 |
-| `QueryOptions` | 列表查询选项 |
-| `CacheReadResult<T>` | 带降级标记的读取结果 |
+下表穷举主入口与子路径导出的全部类型；字段列中带 `?` 的为可选字段。方法成员已在对应章节的 API 表中给出签名与用途，这里一并列出名称。
+
+| 类型 | 字段 / 成员（字段名: 类型） | 用途 |
+|---|---|---|
+| `DeviceAuthErrorCode` | `'BAD_REQUEST' \| 'AUTH_INVALID' \| 'AUTH_REVOKED' \| 'AUTH_FORBIDDEN' \| 'RATE_LIMITED' \| 'INTERNAL_ERROR' \| 'CREDENTIAL_INVALID' \| 'CONFIG_MISSING'` | 错误码联合类型 |
+| `DeviceAuthErrorKind` | `'input' \| 'auth' \| 'authz' \| 'quota' \| 'internal'` | 错误来源分类 |
+| `DeviceAuthErrorPayload` | `FunctionError<DeviceAuthErrorCode>` | 与共享包络一致的错误载荷（code/message） |
+| `DeviceAuthErrorInit` | `code: DeviceAuthErrorCode`、`message?: string`、`status?: number`、`retryable?: boolean`、`retryAfterSeconds?: number`、`kind?: DeviceAuthErrorKind` | 错误构造入参 |
+| `DailyQuota` | `read: number`、`write: number`、`upload: number`、`publish: number` | 日配额四档 |
+| `ClientRecord` | `_id: string`、`deviceId: string`、`group: string`、`role: 'owner' \| 'member'`、`deviceName: string`、`status: 'active' \| 'disabled'`、`secretCipher: string`、`secretCipherNext: string \| null`、`actions: readonly string[]`、`accounts: readonly string[]`、`qps: number`、`burst: number`、`dailyQuota: DailyQuota`、`createdAt: number`、`lastSeenAt: number \| null` | 设备档案（标识、组、角色、状态、双槽凭据密文、动作/账号白名单、QPS、日配额） |
+| `SessionRecord` | `_id: string`、`clientId: string`、`deviceId: string`、`status: 'active' \| 'revoked'`、`refreshHash: string`、`expiresAt: number`、`refreshExpiresAt: number`、`lastSeenAt: number`、`ua: string`、`createdAt: number` | 会话文档（摘要主键、`refreshHash`、有效期、活跃时间、UA） |
+| `PairingResult` | `clientId: string`、`clientSecret: string`、`accountHints: readonly string[]` | 配对结果 |
+| `SessionGrant` | `sessionToken: string`、`sessionExpiresIn: number`、`refreshToken: string`、`refreshExpiresIn: number` | 会话授予 |
+| `DeviceDescriptor` | `clientId: string`、`deviceName: string`、`status: string`、`lastSeenAt: number \| null`、`activeSessions: number` | 设备列表项 |
+| `CacheReadResult<T>` | `record: T \| null`、`isDegraded: boolean` | 带降级标记的读取结果 |
+| `QueryOptions` | `limit: number`、`skip?: number`、`orderByField?: string`、`orderDirection?: 'asc' \| 'desc'` | 列表查询选项 |
+| `SignatureRequestInput` | `clientId: string`、`timestamp: string`、`nonce: string`、`signature: string`、`rawBody: string`、`clientIp: string \| null`、`action: string`、`account: string \| null` | A 类签名请求入参 |
+| `SessionRequestInput` | `sessionToken: string`、`action: string`、`account: string \| null` | B 类会话请求入参 |
+| `AuthContext` | `kind: 'signature' \| 'session'`、`client: ClientRecord`、`session: SessionRecord \| null`、`bodyDigest: string`、`isDegraded: boolean` | 校验结果 |
+| `SessionAuthContext` | 继承 `AuthContext`，`kind: 'session'`、`session: SessionRecord` | 会话通道校验结果 |
+| `DeviceAuthCollections` | `clients: string`、`pairings: string`、`sessions: string`、`nonces: string` | 集合名 |
+| `LockoutState` | `lockedUntil: number \| null`、`failCount: number` | 锁定状态 |
+| `DeviceAuthConfig` | `masterKeys: readonly Buffer[]`、`signatureWindowSeconds: number`、`collections: DeviceAuthCollections`、`lockoutStore: LockoutStore`、`defaultActions?: readonly string[]`、`listAccountHints?: (group: string) => Promise<readonly string[]>` | 运行时配置（见 9.1） |
+| `DeviceAuthStore` | 方法：`getDoc`、`queryDocs`、`countDocs`、`countGroupedDocs`、`setDoc`、`insertDoc`、`updateDoc`、`updateWhere`、`updateWhereGt`、`appendWhereArray`、`getClient`、`invalidateClientCache`（签名见 9.2） | 存储适配器 |
+| `LockoutStore` | 方法：`get`、`insert`、`incWhereLessThan`、`updateWhereLt`、`update`、`remove`（签名见 9.3） | 失败锁定存储适配器 |
+| `DeviceAuthLifecycle` | 方法：`issuePairingCode`、`pairDevice`、`createSession`、`refreshSession`、`refreshSessionForClient`、`revokeSession`、`revokeAllSessions`、`disableClient`、`readClient`、`promoteNextSecret`、`touchSession`、`listDevices`、`ensureActions`（签名见 2.1） | 生命周期服务接口 |
+| `DeviceAuthVerification` | 方法：`verifySignatureRequest`、`verifySessionRequest`、`toSessionId`、`isActionAllowed`、`hasIllegalWildcard`（签名见 3.1） | 校验服务接口 |
+| `FailureLockoutOptions` | `store: LockoutStore`、`namespace: string`、`failureLimit: number`、`windowMs: number`、`lockMs: number`（见 5.1） | 失败锁定选项 |
+| `FailureLockout` | 方法：`read`、`noteFailure`、`lock`、`clear`、`clearIfFailCountAtMost`（签名见 5.2） | 失败锁定能力 |
+| `SessionManager` | 方法：`createSession`、`refreshSession`、`refreshSessionForClient`、`revokeSession`、`revokeAllSessions`、`touchSession`、`listActiveSessions`（签名见 2.3） | 会话管理器接口 |

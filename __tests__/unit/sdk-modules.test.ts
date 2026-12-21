@@ -11,15 +11,15 @@ import {
     validateConnectorMethod,
     validatePresignExpiry,
     validateUploadPolicy,
-} from '../../sdk/adapters'
-import { CloudBaseSdkError } from '../../sdk/core/errors'
+} from 'cloudsdkone/adapters'
+import { CloudBaseSdkError } from 'cloudsdkone/core/errors'
 import {
     sanitizeLimit,
     sanitizeSkip,
     validateAggregateStructure,
     validateFilter,
     validateWriteData,
-} from '../../sdk/modules/database'
+} from 'cloudsdkone/modules/database'
 
 describe('SDK 适配：认证会话字段转换', () => {
     it('官方 snake_case 会话转换为框架 camelCase', () => {

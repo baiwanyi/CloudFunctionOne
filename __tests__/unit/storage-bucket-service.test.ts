@@ -7,8 +7,7 @@
  * 游标未推进或缺失必须报错，防止死循环；cleanupOrphans 在 isReferenced 抛错时不得执行删除。
  */
 import { describe, expect, it } from 'vitest'
-import { CloudBaseSdkError } from '../../sdk/core'
-import type { CloudBaseApp } from '../../sdk/core'
+import { CloudBaseSdkError } from 'cloudsdkone/core'
 import {
     BucketStorageService,
     assertObjectPath,
@@ -19,12 +18,7 @@ import {
     type BucketResponse,
     type BucketStorageApp,
     type BucketStorageServiceOptions,
-} from '../../sdk/modules/storage'
-
-/** 类型层面确认 CloudBaseApp 可直接作为存储桶服务的应用端口 */
-type IsCloudBaseAppCompatible = CloudBaseApp extends BucketStorageApp ? true : false
-const isCloudBaseAppCompatible: IsCloudBaseAppCompatible = true
-void isCloudBaseAppCompatible
+} from 'cloudsdkone/modules/storage'
 
 /** 捕获 CloudBaseSdkError（同步或异步） */
 async function captureError(handler: () => unknown): Promise<CloudBaseSdkError> {

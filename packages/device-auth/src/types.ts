@@ -1,11 +1,14 @@
 /**
  * 设备鉴权域公共类型：描述设备档案、会话、配对码与鉴权上下文，不包含具体业务语义。
- * 复用约定：集合结构沿用现有 `cb_*` 文档形状，错误形状对齐共享包络的 EnvelopeError，
+ * 复用约定：集合结构沿用现有 `cb_*` 文档形状，错误形状对齐 V4 四字段包络的 code/message，
  * 存储查询选项与缓存读取结果由调用方注入的存储适配器实现。
  * 关键约束：令牌与刷新令牌只在库内保存摘要，客户端档案只存密文；动作授权默认拒绝，
  * 裸 `*` 视为非法配置。
  */
-import type { EnvelopeError } from '../../runtime/src/shared/envelope'
+import type { FunctionError } from '../../runtime/src/shared/envelope'
+import type { LockoutStore } from 'cloudsdkone/contracts'
+
+export type { LockoutStore } from 'cloudsdkone/contracts'
 
 /** 设备鉴权错误码：与平台统一错误码保持同名子集 */
 export type DeviceAuthErrorCode =
@@ -21,8 +24,8 @@ export type DeviceAuthErrorCode =
 /** 设备鉴权错误来源分类 */
 export type DeviceAuthErrorKind = 'input' | 'auth' | 'authz' | 'quota' | 'internal'
 
-/** 设备鉴权错误载荷：形状与共享包络一致 */
-export type DeviceAuthErrorPayload = EnvelopeError<DeviceAuthErrorCode>
+/** 设备鉴权错误载荷：形状与 V4 四字段包络的 code/message 一致 */
+export type DeviceAuthErrorPayload = FunctionError<DeviceAuthErrorCode>
 
 /** 构造设备鉴权错误的入参 */
 export interface DeviceAuthErrorInit {
@@ -165,18 +168,6 @@ export interface LockoutState {
     readonly lockedUntil: number | null
     /** 当前窗口内的失败计数：窗口已过期时为 0 */
     readonly failCount: number
-}
-
-/** 失败锁定存储适配器：由调用方注入，使锁定状态跨实例共享 */
-export interface LockoutStore {
-    readonly get: (id: string) => Promise<Record<string, unknown> | null>
-    readonly insert: (id: string, value: Record<string, unknown>) => Promise<boolean>
-    /** 条件自增：仅当 field < limit 时自增，返回 1 表示自增成功 */
-    readonly incWhereLessThan: (id: string, field: string, delta: number, limit: number) => Promise<number>
-    /** 条件更新：仅当 field < value 时写入 patch */
-    readonly updateWhereLt: (id: string, field: string, value: number, patch: Record<string, unknown>) => Promise<number>
-    readonly update: (id: string, patch: Record<string, unknown>) => Promise<number>
-    readonly remove: (id: string) => Promise<number>
 }
 
 /** 设备鉴权运行时配置：由调用方从自身 lib/config.ts 注入 */

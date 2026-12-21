@@ -3,9 +3,10 @@
  * 复用约定：JSON 走 renderResponse，XML/纯文本/二进制走 renderRawResponse；
  * 两者共用同一套安全头基线与头名/头值校验。
  * 关键约束：安全头默认收紧，附加头按头名大小写不敏感去重且不得覆盖基线；头名/头值含控制字符
- * 整条丢弃；序列化失败返回六字段中文包络；204 不带 body；原始出口仅允许显式覆盖 Content-Type。
+ * 整条丢弃；序列化失败返回 V4 四字段中文包络；204 不带 body；原始出口仅允许显式覆盖 Content-Type。
  */
 import type { HttpResponse } from './types'
+import { internalResponse } from '../../shared/envelope'
 import { isRecord } from '../guards'
 
 /** 默认安全响应头：JSON 接口不需要任何资源加载，全部收紧 */
@@ -20,35 +21,16 @@ export const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
 }
 
 /**
- * 序列化失败时的兜底包络：六字段恒定、文案中文、请求标识尽可能保留。
+ * 序列化失败时的兜底包络：V4 四字段恒定、文案中文、请求标识尽可能保留。
  * payload 无法序列化通常是循环引用或超大对象，但顶层属性仍可读取，可据此带回 requestId。
  */
-/** 兜底常量：连 requestId 都读不到时使用，保证六字段结构与中文文案 */
-const FALLBACK_BODY = JSON.stringify({
-    ok: false,
-    requestId: '',
-    action: null,
-    data: null,
-    error: { code: 'INTERNAL_ERROR', errcode: null, message: '响应序列化失败，请稍后重试', retryable: false },
-    meta: { attempts: 0, durationMs: 0 },
-})
+/** 兜底常量：连 requestId 都读不到时使用，保证四字段结构与中文文案 */
+const FALLBACK_BODY = JSON.stringify(internalResponse('', '响应序列化失败，请稍后重试'))
 
 function buildFallbackBody(payload: unknown): string {
     try {
         const requestId = isRecord(payload) && typeof payload['requestId'] === 'string' ? payload['requestId'] : ''
-        return JSON.stringify({
-            ok: false,
-            requestId,
-            action: null,
-            data: null,
-            error: {
-                code: 'INTERNAL_ERROR',
-                errcode: null,
-                message: '响应序列化失败，请稍后重试',
-                retryable: false,
-            },
-            meta: { attempts: 0, durationMs: 0 },
-        })
+        return JSON.stringify(internalResponse(requestId, '响应序列化失败，请稍后重试'))
     } catch {
         // 兜底自身也可能因 getter / Proxy 抛错，此时退回常量，保证出口永不抛出
         return FALLBACK_BODY

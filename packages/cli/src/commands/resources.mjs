@@ -1,7 +1,7 @@
 /**
- * 资源管理命令：env / function / template，覆盖环境变量清单、函数脚手架与模板注册表。
+ * 资源管理命令：env / function，覆盖环境变量清单与函数清单。
  * 复用约定：读取类命令只输出元信息（键名、是否填写、文件是否存在），绝不回显配置取值；
- * 生成与删除尽量复用 scripts/template 的实现，避免两套脚手架逻辑。
+ * 函数清单与构建期共用目录枚举，避免两套口径漂移。
  * 关键约束：云函数源码随包分发、消费端不再持有副本，因此 function list 只读包内函数，
  * add/remove 这类改动源码的操作显式拒绝；`.env` 只解析一次，字段名规范之外的键不被采纳。
  */
@@ -10,7 +10,6 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { emit, log, packageRoot } from '../lib/context.mjs'
 import { CliError, EXIT } from '../lib/errors.mjs'
-import { runScript } from '../lib/exec.mjs'
 import { listFunctionDirectories } from '../lib/functions.mjs'
 
 /** 读取环境变量清单：与构建期共用 loadEnvFile，避免两处解析规则漂移 */
@@ -56,7 +55,7 @@ export const env = {
     },
 }
 
-/** 函数脚手架与清单 */
+/** 函数清单 */
 export const functionCommand = {
     summary: '函数清单：list（源码由框架仓库维护）',
     run(ctx, { positionals }) {
@@ -80,7 +79,7 @@ export const functionCommand = {
 
         if (action === 'add' || action === 'remove') {
             throw new CliError(
-                `cbf function ${action} 已停用：云函数源码由框架仓库维护，请在仓库端使用 cbf template scaffold`,
+                `cbf function ${action} 已停用：云函数源码由框架仓库维护，请在仓库端按 README 构建指南手工创建`,
                 EXIT.USAGE,
                 'E_USAGE',
             )
@@ -90,17 +89,3 @@ export const functionCommand = {
     },
 }
 
-/** 模板注册表：全部转发给 scripts/template */
-export const template = {
-    summary: '模板注册表：list / show / scaffold / validate',
-    run(ctx, { positionals }) {
-        if (positionals.length === 0) {
-            throw new CliError('用法：cbf template <list|show|scaffold|validate>', EXIT.USAGE, 'E_USAGE')
-        }
-        const result = runScript(ctx, 'scripts/template/template.mjs', positionals)
-        if (result.status !== EXIT.OK) {
-            throw new CliError('模板命令失败：请查看上方输出', EXIT.FAILURE, 'E_EXEC')
-        }
-        return EXIT.OK
-    },
-}

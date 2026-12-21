@@ -6,7 +6,10 @@
  * 失败累计达到阈值才打开，首次写入用原子 insert 避免并发丢计数，错误分类由调用方传入。
  */
 
+import type { CircuitStore } from 'cloudsdkone/contracts'
 import { createTtlCache } from '../cache/ttl-cache'
+
+export type { CircuitStore } from 'cloudsdkone/contracts'
 
 /** 熔断状态：closed 表示失败已累计但未达阈值，不拦截任何请求 */
 export type CircuitState = 'closed' | 'open' | 'probing'
@@ -18,16 +21,6 @@ export interface CircuitRecord {
     readonly failures: number
     readonly openedAt: number
     readonly updatedAt: number
-}
-
-/** 熔断存储适配器 */
-export interface CircuitStore {
-    readonly get: (id: string) => Promise<Record<string, unknown> | null>
-    readonly set: (id: string, value: Record<string, unknown>) => Promise<void>
-    /** 不存在则创建并返回 true，已存在返回 false（首次失败并发建初值时用） */
-    readonly insert: (id: string, value: Record<string, unknown>) => Promise<boolean>
-    readonly updateWhere: (id: string, condition: Record<string, unknown>, value: Record<string, unknown>) => Promise<number>
-    readonly remove: (id: string) => Promise<number>
 }
 
 /** 失败分类：由业务决定某次失败是否计入熔断 */

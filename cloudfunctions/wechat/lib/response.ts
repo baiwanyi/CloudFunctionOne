@@ -1,13 +1,15 @@
 /**
- * 公众号函数响应契约：六字段包络与原始内容的判别联合、业务错误类型与统一错误归一。
+ * 公众号函数响应契约：V4 四字段包络与原始内容的判别联合、业务错误类型与统一错误归一。
  * 复用约定：包络一律由 shared/envelope 构造；作用域计时来自入口工厂回填的单调起点。
- * 关键约束：上游业务错误（权限、业务）走 HTTP 200 + ok:false；仅输入、限频与网络失败用 4xx/5xx；
- * 原始内容载荷只承载 XML/纯文本/二进制，不得混入包络字段。
+ * 关键约束：业务错误走 HTTP 200 + code/message；仅输入、限频与网络失败用 4xx/5xx；
+ * 原始内容载荷只承载 XML/纯文本/二进制，不得混入包络字段；action 只用于日志不进包络。
  */
 import { MESSAGES } from './messages'
 import type { NormalizedFailure } from '../../../packages/runtime/src/shared/error-normalizer'
 import { type DispatchResult, HttpInputError, type RequestScopeBase } from '../../../packages/runtime/src/middleware'
-import { type Envelope, type EnvelopeMeta, failEnvelope, okEnvelope } from '../../../packages/runtime/src/shared/envelope'
+import {
+    failResponse, internalResponse, okResponse, type FunctionResponse,
+} from '../../../packages/runtime/src/shared/envelope'
 import { WechatApiError } from '../../../packages/wechat-mp/src'
 
 /** 参与计时的作用域：startMono 由作用域工厂记录 */
@@ -27,7 +29,7 @@ export interface RawPayload {
 }
 
 /** 路由载荷：包络或原始内容二选一 */
-export type WechatPayload = Envelope<unknown, string> | RawPayload
+export type WechatPayload = FunctionResponse<unknown> | RawPayload
 
 /** 业务错误：输入校验、鉴权、账号状态等显式失败 */
 export class WechatRequestError extends Error {
@@ -58,34 +60,22 @@ export function isRawPayload(payload: WechatPayload): payload is RawPayload {
     return typeof payload === 'object' && payload !== null && 'kind' in payload && payload.kind === 'raw'
 }
 
-/** 组装 meta：耗时取单调时钟，不受系统时钟回拨影响 */
-export function buildMeta(scope: TimedScope): EnvelopeMeta {
-    return { attempts: 0, durationMs: performance.now() - scope.startMono }
-}
-
-/** 组装成功响应：数据形状由调用方决定，入口只负责包络 */
+/** 组装成功响应：result 直接承载业务数据；action 仅作日志标记，不进包络 */
 export function okResult<TData>(scope: TimedScope, data: TData, action: string | null = null): DispatchResult<WechatPayload> {
-    return { status: 200, payload: okEnvelope<TData, string>(scope.requestId, data, buildMeta(scope), action) }
+    void action
+    return { status: 200, payload: okResponse(scope.requestId, data) }
 }
 
-/** 组装显式失败响应 */
+/** 组装显式失败响应：code/message 进包络；retryable/retryAfterSeconds 仅供日志由调用方按错误读取 */
 export function failResult(
     scope: TimedScope,
     status: number,
     code: string,
     message: string,
-    retryable = false,
-    retryAfterSeconds?: number,
 ): DispatchResult<WechatPayload> {
     return {
         status,
-        payload: failEnvelope<Record<string, unknown>, string>(scope.requestId, scope.action, {
-            code,
-            errcode: null,
-            message,
-            retryable,
-            ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
-        }, buildMeta(scope)),
+        payload: failResponse(scope.requestId, code, message),
     }
 }
 
@@ -117,29 +107,6 @@ function statusOfWechatError(error: WechatApiError): number {
     return 200
 }
 
-/** 失败包络字段：由各错误分支填入，统一交给 toFailure 构造 */
-interface FailureFields {
-    readonly code: string
-    readonly errcode: number | null
-    readonly message: string
-    readonly retryable: boolean
-    readonly retryAfterSeconds?: number
-}
-
-/** 统一构造失败结果，避免每个分支重复拼包络字段 */
-function toFailure(scope: TimedScope, status: number, fields: FailureFields): NormalizedFailure<WechatPayload> {
-    return {
-        status,
-        payload: failEnvelope<Record<string, unknown>, string>(scope.requestId, scope.action, {
-            code: fields.code,
-            errcode: fields.errcode,
-            message: fields.message,
-            retryable: fields.retryable,
-            ...(fields.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: fields.retryAfterSeconds }),
-        }, buildMeta(scope)),
-    }
-}
-
 /** 统一错误归一：识别业务错误、请求错误与输入错误，其余落到 500 兜底 */
 export function normalizeRouteError(
     error: unknown,
@@ -147,37 +114,18 @@ export function normalizeRouteError(
     internalMessage: string,
 ): NormalizedFailure<WechatPayload> {
     if (WechatRequestError.is(error)) {
-        return toFailure(scope, error.status, {
-            code: error.code,
-            errcode: null,
-            message: error.message,
-            retryable: error.retryable,
-            ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }),
-        })
+        return { status: error.status, payload: failResponse(scope.requestId, error.code, error.message) }
     }
     if (error instanceof HttpInputError) {
-        return toFailure(scope, error.status, {
-            code: error.status === 405 ? 'METHOD_NOT_ALLOWED' : error.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST',
-            errcode: null,
-            message: error.message,
-            retryable: false,
-        })
+        return {
+            status: error.status,
+            payload: failResponse(scope.requestId, error.status === 405 ? 'METHOD_NOT_ALLOWED' : error.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST', error.message),
+        }
     }
     if (isWechatApiError(error)) {
-        return toFailure(scope, statusOfWechatError(error), {
-            code: error.code,
-            errcode: error.errcode,
-            message: error.message,
-            retryable: error.retryable,
-            ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }),
-        })
+        return { status: statusOfWechatError(error), payload: failResponse(scope.requestId, error.code, error.message) }
     }
-    return toFailure(scope, 500, {
-        code: 'INTERNAL_ERROR',
-        errcode: null,
-        message: internalMessage,
-        retryable: false,
-    })
+    return { status: 500, payload: internalResponse(scope.requestId, internalMessage) }
 }
 
 /** 收窄微信域错误：跨 realm 形状判定，对齐 WechatApiError.is */

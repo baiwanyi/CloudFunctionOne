@@ -5,16 +5,16 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import sdkStub, { resetMockSdk, setMockApp } from '../stubs/js-sdk'
-import { CloudBaseApp } from '../../sdk/core/app'
-import { CloudBaseSdkError, getSafeErrorMessage, isNotFoundErrorCode } from '../../sdk/core/errors'
-import { isFunction, isRecord, readDataArray, readNumber, readString, toRecord } from '../../sdk/core/guards'
-import { buildInitOptions } from '../../sdk/core/init-options'
-import { createInstanceCache } from '../../sdk/core/instance-cache'
-import { invokeMethod, unwrapResponse } from '../../sdk/core/invoke'
-import { isRetryable, withRetry } from '../../sdk/core/retry'
-import { toPaginatedList, unwrapData } from '../../sdk/core/response'
-import { sanitizeHeaders, sanitizeSecret, validateUrl } from '../../sdk/core/security'
-import type { MemoryStorage } from '../../sdk/core/init-options'
+import { CloudBaseApp } from 'cloudsdkone/core/app'
+import { CloudBaseSdkError, getSafeErrorMessage, isNotFoundErrorCode } from 'cloudsdkone/core/errors'
+import { isFunction, isRecord, readDataArray, readNumber, readString, toRecord } from 'cloudsdkone/core/guards'
+import { buildInitOptions } from 'cloudsdkone/core/init-options'
+import { createInstanceCache } from 'cloudsdkone/core/instance-cache'
+import { invokeMethod, unwrapResponse } from 'cloudsdkone/core/invoke'
+import { isRetryable, withRetry } from 'cloudsdkone/core/retry'
+import { toPaginatedList, unwrapData } from 'cloudsdkone/core/response'
+import { sanitizeHeaders, sanitizeSecret, validateUrl } from 'cloudsdkone/core/security'
+import type { MemoryStorage } from 'cloudsdkone/core/init-options'
 
 /** 测试用内存存储桩：异步方法与官方 SimpleStorage 契约一致 */
 const storage: MemoryStorage = {

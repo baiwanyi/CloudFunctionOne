@@ -6,18 +6,12 @@
  * 让卡死的占位可以被后续请求接手而不是永久冲突；写回只更新白名单字段且不回显凭据，
  * 并以 requestId 做 CAS 条件，避免被接管的旧请求迟到覆盖新状态。
  */
+import type { IdempotencyStore } from 'cloudsdkone/contracts'
+
+export type { IdempotencyStore } from 'cloudsdkone/contracts'
 
 /** 幂等记录状态 */
 export type IdempotencyStatus = 'pending' | 'done' | 'failed'
-
-/** 幂等存储适配器：由业务注入 */
-export interface IdempotencyStore {
-    readonly get: (id: string) => Promise<Record<string, unknown> | null>
-    readonly insert: (id: string, value: Record<string, unknown>) => Promise<boolean>
-    readonly set: (id: string, value: Record<string, unknown>) => Promise<void>
-    /** 条件写入：仅当记录仍满足 condition 时写入，返回是否命中（pending 超时接管用） */
-    readonly replaceWhere: (id: string, condition: Record<string, unknown>, value: Record<string, unknown>) => Promise<boolean>
-}
 
 /** 幂等工厂选项 */
 export interface IdempotencyOptions {

@@ -1,30 +1,29 @@
 /**
- * 云函数入口契约测试：路由级守卫的判定顺序、action 归属与 requestId 来源。
+ * 云函数入口契约测试：路由级守卫的判定顺序与 requestId 来源。
  * 复用约定：直接调用 cloudbase 的 main 入口，所有用例都在方法断言或凭据语法校验阶段短路，
  * 不连接数据库、不访问上游；测试环境变量由 setup-env 注入。
- * 关键约束：设备端点方法不符时 action 必须为 device.auth/unknown；/info 的 405 必须先于鉴权，
- * 且 action 保持 cloudbase/info；签发动作凭据错误时 action 为 null；
+ * 关键约束：方法不符先于鉴权、凭据校验先于业务；V4 四字段包络失败分支只带 code/message/requestId；
  * 所有响应的 requestId 必须由请求作用域生成（8 位十六进制）。
  */
 import { describe, expect, it } from 'vitest'
 import { main } from '../../cloudfunctions/cloudbase/index'
 import type { HttpResponse } from '../../packages/runtime/src/middleware'
 
-/** 六字段包络的读取形状：测试只需判定 action / error / requestId */
-interface EnvelopeShape {
-    readonly ok: boolean
+/** V4 四字段包络的读取形状 */
+interface ResponseShape {
     readonly requestId: string
-    readonly action: string | null
-    readonly error: { readonly code: string; readonly message: string } | null
+    readonly code?: string
+    readonly message?: string
+    readonly result?: unknown
 }
 
-/** 解析响应体为包络形状 */
-function readEnvelope(response: HttpResponse): EnvelopeShape {
-    return JSON.parse(response.body) as EnvelopeShape
+/** 解析响应体为四字段包络 */
+function readEnvelope(response: HttpResponse): ResponseShape {
+    return JSON.parse(response.body) as ResponseShape
 }
 
 describe('设备端点方法白名单', () => {
-    it('GET 调用配对端点返回 405，action 保持未识别值', async () => {
+    it('GET 调用配对端点返回 405', async () => {
         const response = await main({
             httpMethod: 'GET',
             path: '/cloudbase/device/auth.pair',
@@ -34,8 +33,7 @@ describe('设备端点方法白名单', () => {
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(405)
-        expect(envelope.action).toBe('device.auth/unknown')
-        expect(envelope.error?.code).toBe('METHOD_NOT_ALLOWED')
+        expect(envelope.code).toBe('METHOD_NOT_ALLOWED')
     })
 
     it('GET 通过方法白名单后进入会话守卫，缺 Bearer 返回 401', async () => {
@@ -48,8 +46,7 @@ describe('设备端点方法白名单', () => {
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(401)
-        expect(envelope.action).toBe('device.auth/devices')
-        expect(envelope.error?.code).toBe('AUTH_INVALID')
+        expect(envelope.code).toBe('AUTH_INVALID')
     })
 
     it('POST 调用只读设备列表端点同样在守卫阶段被拒', async () => {
@@ -62,19 +59,17 @@ describe('设备端点方法白名单', () => {
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(405)
-        expect(envelope.action).toBe('device.auth/unknown')
-        expect(envelope.error?.code).toBe('METHOD_NOT_ALLOWED')
+        expect(envelope.code).toBe('METHOD_NOT_ALLOWED')
     })
 })
 
 describe('云开发信息端点判定顺序', () => {
-    it('POST 调用在鉴权之前返回 405，action 为 cloudbase/info', async () => {
+    it('POST 调用在鉴权之前返回 405', async () => {
         const response = await main({ httpMethod: 'POST', path: '/cloudbase/info', headers: {} })
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(405)
-        expect(envelope.action).toBe('cloudbase/info')
-        expect(envelope.error?.message).toBe('该路径只接受 GET')
+        expect(envelope.message).toBe('该路径只接受 GET')
     })
 
     it('GET 且缺少 Bearer 时返回 401', async () => {
@@ -82,22 +77,20 @@ describe('云开发信息端点判定顺序', () => {
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(401)
-        expect(envelope.action).toBe('cloudbase/info')
-        expect(envelope.error?.code).toBe('AUTH_INVALID')
-        expect(envelope.error?.message).toBe('缺少或错误的会话凭据')
+        expect(envelope.code).toBe('AUTH_INVALID')
+        expect(envelope.message).toBe('缺少或错误的会话凭据')
     })
 
     it('根路径无签发动作时复用信息端点，同样返回 401', async () => {
         const response = await main({ httpMethod: 'GET', path: '/cloudbase', headers: {} })
-        const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(401)
-        expect(envelope.action).toBe('cloudbase/info')
+        expect(readEnvelope(response).code).toBe('AUTH_INVALID')
     })
 })
 
 describe('配对码签发凭据', () => {
-    it('凭据错误时返回 401 且 action 为 null', async () => {
+    it('凭据错误时返回 401', async () => {
         const response = await main({
             httpMethod: 'POST',
             path: '/cloudbase',
@@ -107,8 +100,7 @@ describe('配对码签发凭据', () => {
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(401)
-        expect(envelope.action).toBeNull()
-        expect(envelope.error?.message).toBe('服务端凭据无效')
+        expect(envelope.message).toBe('服务端凭据无效')
     })
 
     it('GET 携带签发动作时按方法白名单拒绝', async () => {
@@ -118,10 +110,9 @@ describe('配对码签发凭据', () => {
             headers: {},
             body: JSON.stringify({ action: 'pairingCode.issue', credential: 'wrong', group: 'home' }),
         })
-        const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(405)
-        expect(envelope.error?.code).toBe('METHOD_NOT_ALLOWED')
+        expect(readEnvelope(response).code).toBe('METHOD_NOT_ALLOWED')
     })
 })
 
@@ -131,7 +122,7 @@ describe('未命中路由', () => {
         const envelope = readEnvelope(response)
 
         expect(response.statusCode).toBe(404)
-        expect(envelope.error?.code).toBe('NOT_FOUND')
+        expect(envelope.code).toBe('NOT_FOUND')
         expect(envelope.requestId).toMatch(/^[0-9a-f]{8}$/u)
     })
 })

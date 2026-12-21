@@ -2,12 +2,12 @@
  * Node HTTP 适配层：把 SCF Web 函数的 IncomingMessage 归一为平台事件，复用既有入口支持直连。
  * 复用约定：只依赖 node:http 与同目录类型，不感知业务包络、不注入配置，归一规则与平台事件一致。
  * 关键约束：请求体有硬上限，超限回 413；path 与 query 拆开填充；来源 IP 只取 socket，
- * 不采信客户端转发头；适配层异常经 renderResponse 与 internalEnvelope 输出固定文案六字段包络。
+ * 不采信客户端转发头；适配层异常经 renderResponse 与 internalResponse 输出固定文案四字段包络。
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { isValidHeaderName, isValidHeaderValue, renderResponse } from './response'
 import type { HttpEvent, HttpResponse } from './types'
-import { internalEnvelope } from '../../shared/envelope'
+import { internalResponse } from '../../shared/envelope'
 
 /** 请求体硬上限：8 MiB，略高于业务默认 5.5 MiB，避免在网络层先行截断 */
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024
@@ -147,7 +147,7 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
         const isTooLarge = error instanceof RequestBodyTooLargeError
         const status = isTooLarge ? 413 : 500
         const message = isTooLarge ? '请求体超过适配层上限' : '请求处理失败'
-        writeResponse(response, renderResponse(status, internalEnvelope('', message, { attempts: 0, durationMs: 0 })))
+        writeResponse(response, renderResponse(status, internalResponse('', message)))
     }
 }
 

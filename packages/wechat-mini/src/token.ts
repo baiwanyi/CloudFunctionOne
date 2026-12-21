@@ -7,8 +7,11 @@
  * 退避期间锁不释放，避免失败期间被高频重试打爆上游。
  */
 import type { MiniWechatClient } from './client'
+import type { AccessTokenStore } from 'cloudsdkone/contracts'
 import { createRequestId, createTtlCache } from '../../runtime/src/middleware'
 import { isTokenFresh, nextExpiresAt, refreshBackoffMs, TOKEN_LOCK_MS, WechatApiError } from '../../wechat-mp/src'
+
+export type { AccessTokenStore } from 'cloudsdkone/contracts'
 
 /** 进程内令牌缓存时长：只用于减少同一实例的重复读库，权威值仍在存储 */
 const LOCAL_CACHE_TTL_MS = 5_000
@@ -17,14 +20,6 @@ const WAIT_ATTEMPTS = 3
 const WAIT_INTERVAL_MS = 300
 /** 存储记录形状固定字段，末次错误码只保存归一后的短码，不含上游原文 */
 const RECORD_FIELDS = ['tokenCipher', 'expiresAt', 'receivedAt', 'failCount', 'lockUntil', 'lockOwner'] as const
-
-/** 令牌存储适配器：与中间件 Store 条件原语同口径，由调用方注入具体实现 */
-export interface AccessTokenStore {
-    readonly get: (id: string) => Promise<Record<string, unknown> | null>
-    readonly insert: (id: string, value: Record<string, unknown>) => Promise<boolean>
-    readonly updateWhereLt: (id: string, field: string, value: number, patch: Record<string, unknown>) => Promise<number>
-    readonly update: (id: string, patch: Record<string, unknown>) => Promise<number>
-}
 
 /** 令牌加解密编解码器：落库密文与读取解密由调用方注入 */
 export interface AccessTokenCodec {

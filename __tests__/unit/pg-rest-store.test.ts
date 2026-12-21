@@ -8,13 +8,13 @@
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { resetMockSdk, setMockApp } from '../stubs/js-sdk'
-import { CloudBaseApp, CloudBaseSdkError } from '../../sdk/core'
+import { CloudBaseApp, CloudBaseSdkError } from 'cloudsdkone/core'
 import {
     createCloudBasePgRestKvStore,
     createCloudBasePgRestRpc,
     createPgRestKvStore,
     type PgRestRpcResponse,
-} from '../../sdk/modules/pg'
+} from 'cloudsdkone/modules/pg'
 
 /** 单次 RPC 调用记录 */
 interface RpcCall {

@@ -20,7 +20,7 @@ import {
     sql,
     toPgStatement,
     toPoolConfig,
-} from '../../sdk/modules/pg'
+} from 'cloudsdkone/modules/pg'
 
 /** 捕获并断言为 PgSdkError，避免在每个用例里重复 try/catch */
 function capturePgError(handler: () => void): PgSdkError {

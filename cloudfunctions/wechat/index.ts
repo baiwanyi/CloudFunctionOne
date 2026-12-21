@@ -42,6 +42,6 @@ const routerMain = defineFunction<WechatScope, WechatPayload>({
 })
 
 /** 云函数入口：先按网关约定补全路径，再交给路由表 */
-export async function main(event: unknown): Promise<HttpResponse> {
-    return routerMain(withPath(event, readHttpPath(event)))
+export async function main(event: unknown, context?: unknown): Promise<HttpResponse> {
+    return routerMain(withPath(event, readHttpPath(event)), context)
 }

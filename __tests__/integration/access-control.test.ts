@@ -53,8 +53,8 @@ function invokeDevice(sourceIp: string): Promise<HttpResponse> {
 }
 
 /** 解析响应包络 */
-function readEnvelope(response: HttpResponse): { readonly action: string | null; readonly error: { readonly code: string } | null } {
-    return JSON.parse(response.body) as { action: string | null; error: { code: string } | null }
+function readEnvelope(response: HttpResponse): { readonly code?: string } {
+    return JSON.parse(response.body) as { code?: string }
 }
 
 describe.skipIf(!hasTestEnv)('来源准入（真实环境）', () => {
@@ -86,7 +86,7 @@ describe.skipIf(!hasTestEnv)('来源准入（真实环境）', () => {
         expect(doc?.['value']).toBe(ALLOWED_IP)
 
         const listed = await invokeRoot({ action: 'accessRule.list', credential: testApiKey })
-        const data = (JSON.parse(listed.body) as { data: { enabled: boolean; mode: string; rules: unknown[] } }).data
+        const data = (JSON.parse(listed.body) as { result: { enabled: boolean; mode: string; rules: unknown[] } }).result
         expect(data.enabled).toBe(true)
         expect(data.rules.length).toBeGreaterThanOrEqual(1)
 
@@ -105,11 +105,11 @@ describe.skipIf(!hasTestEnv)('来源准入（真实环境）', () => {
 
         const denied = await invokeDevice(DENIED_IP)
         expect(denied.statusCode).toBe(403)
-        expect(readEnvelope(denied).error?.code).toBe('AUTH_FORBIDDEN')
+        expect(readEnvelope(denied).code).toBe('AUTH_FORBIDDEN')
 
         const allowed = await invokeDevice(ALLOWED_IP)
         expect(allowed.statusCode).toBe(401)
-        expect(readEnvelope(allowed).error?.code).toBe('AUTH_INVALID')
+        expect(readEnvelope(allowed).code).toBe('AUTH_INVALID')
 
         await invokeRoot({ action: 'accessRule.remove', credential: testApiKey, value: ALLOWED_IP })
         await invokeRoot({ action: 'accessControl.config', credential: testApiKey, enabled: false, mode: 'blacklist' })
