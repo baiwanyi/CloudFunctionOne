@@ -37,6 +37,8 @@ import {
 import { loadFunctionConfig } from './lib/function-config.mjs'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+/** Web 函数启动实现：直接指向框架自身源码，不依赖消费仓的本地相对路径转发 */
+const serverHttpEntry = path.join(packageRoot, 'packages/runtime/src/middleware/http/server')
 const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['CBF_ROOT'].length > 0
     ? path.resolve(process.env['CBF_ROOT'])
     : process.cwd()
@@ -218,7 +220,7 @@ for (const functionName of functionNames) {
             stdin: {
                 contents: [
                     "import { main } from './index'",
-                    "import { startHttpServer } from '../../packages/runtime/src/middleware/http/server'",
+                    `import { startHttpServer } from ${JSON.stringify(serverHttpEntry)}`,
                     '',
                     'startHttpServer(main)',
                     '',
