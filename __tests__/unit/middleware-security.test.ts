@@ -302,6 +302,12 @@ describe('认证头解析', () => {
         expect(extractBearerToken('Bearer abc 123')).toBeNull()
     })
 
+    it('接受 512 字符以上的合法 JWT，超长令牌拒绝', () => {
+        const token = 'a'.repeat(600)
+        expect(extractBearerToken(`Bearer ${token}`)).toBe(token)
+        expect(extractBearerToken(`Bearer ${'a'.repeat(8193)}`)).toBeNull()
+    })
+
     it('UA 缺失时返回空串', () => {
         expect(readUserAgent({})).toBe('')
     })

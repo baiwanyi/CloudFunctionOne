@@ -33,7 +33,7 @@ export {
     stripPathPrefix,
 } from './http/request'
 export { DEFAULT_SECURITY_HEADERS, renderRawResponse, renderResponse } from './http/response'
-export type { CloudFunctionRequest, DispatchResult, HttpEvent, HttpResponse, RequestScopeBase } from './http/types'
+export type { CloudFunctionRequest, DispatchResult, HttpEvent, HttpResponse, RequestScopeBase, ResponseHeaderValue } from './http/types'
 export { type HttpGuard, runGuards } from './middleware-chain'
 export { runSideEffectDetached, runSideEffectSafely } from './security/fail-safe'
 export {

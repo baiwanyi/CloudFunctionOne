@@ -15,7 +15,7 @@ import { collectResponseHeaders, readEventOrigin } from './http/response-headers
 import { type HttpGuard, runGuards } from './middleware-chain'
 import { createRequestId as defaultRequestId } from './security/crypto'
 import { runSideEffectDetached, runSideEffectSafely } from './security/fail-safe'
-import type { CloudFunctionRequest, DispatchResult, HttpResponse, RequestScopeBase } from './http/types'
+import type { CloudFunctionRequest, DispatchResult, HttpResponse, RequestScopeBase, ResponseHeaderValue } from './http/types'
 import { internalResponse } from '../shared/envelope'
 import { parseFunctionContext, type FunctionContext } from '../shared/function-context'
 
@@ -41,7 +41,7 @@ export interface CompletionInput<TScope extends RequestScopeBase, TPayload> {
 export interface RenderInput<TScope extends RequestScopeBase, TPayload> {
     readonly result: DispatchResult<TPayload>
     readonly scope: TScope
-    readonly extraHeaders: Readonly<Record<string, string>>
+    readonly extraHeaders: Readonly<Record<string, ResponseHeaderValue>>
     readonly securityHeaders: Readonly<Record<string, string>>
 }
 
@@ -69,8 +69,8 @@ export interface HttpFunctionOptions<TScope extends RequestScopeBase, TPayload> 
     readonly maxBodyBytes?: number
     /** 来源 IP 解析：缺省按 requestContext 的候选字段探测 */
     readonly resolveClientIp?: (event: unknown) => string | null
-    /** 按分发结果附加响应头（如 Retry-After） */
-    readonly resolveResponseHeaders?: (result: DispatchResult<TPayload>, scope: TScope) => Readonly<Record<string, string>> | undefined
+    /** 按分发结果附加响应头（如 Retry-After、多条 Set-Cookie） */
+    readonly resolveResponseHeaders?: (result: DispatchResult<TPayload>, scope: TScope) => Readonly<Record<string, ResponseHeaderValue>> | undefined
     /** 响应渲染出口：缺省 JSON 包络；需要返回 XML/纯文本/二进制时注入原始响应出口 */
     readonly render?: (input: RenderInput<TScope, TPayload>) => HttpResponse
     /** 完成钩子：响应渲染前调用，用于请求日志；其异常被吞掉，不影响响应 */

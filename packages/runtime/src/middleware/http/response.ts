@@ -5,7 +5,7 @@
  * 关键约束：安全头默认收紧，附加头按头名大小写不敏感去重且不得覆盖基线；头名/头值含控制字符
  * 整条丢弃；序列化失败返回 V4 四字段中文包络；204 不带 body；原始出口仅允许显式覆盖 Content-Type。
  */
-import type { HttpResponse } from './types'
+import type { HttpResponse, ResponseHeaderValue } from './types'
 import { internalResponse } from '../../shared/envelope'
 import { isRecord } from '../guards'
 
@@ -54,17 +54,18 @@ export function isValidHeaderName(name: string): boolean {
     return HEADER_NAME_PATTERN.test(name) && !hasControlChar(name)
 }
 
-/** 校验头值：不含 C0/DEL/C1 控制字符 */
-export function isValidHeaderValue(value: string): boolean {
-    return !hasControlChar(value)
+/** 校验头值：单值不含 C0/DEL/C1 控制字符；数组须非空且逐项合法 */
+export function isValidHeaderValue(value: ResponseHeaderValue): boolean {
+    if (Array.isArray(value)) return value.length > 0 && value.every((item) => typeof item === 'string' && !hasControlChar(item))
+    return typeof value === 'string' && !hasControlChar(value)
 }
 
 /** 合并附加头：过滤非法头名/头值，按头名大小写不敏感去重，不允许覆盖安全基线 */
 function mergeHeaders(
     baseHeaders: Readonly<Record<string, string>>,
-    extraHeaders: Readonly<Record<string, string>>,
-): Record<string, string> {
-    const result: Record<string, string> = { ...baseHeaders }
+    extraHeaders: Readonly<Record<string, ResponseHeaderValue>>,
+): Record<string, ResponseHeaderValue> {
+    const result: Record<string, ResponseHeaderValue> = { ...baseHeaders }
     const seen = new Set(Object.keys(baseHeaders).map((name) => name.toLowerCase()))
     for (const [name, value] of Object.entries(extraHeaders)) {
         if (!isValidHeaderName(name) || !isValidHeaderValue(value)) continue
@@ -99,7 +100,7 @@ export function renderRawResponse(
     status: number,
     body: string,
     contentType: string,
-    extraHeaders: Readonly<Record<string, string>> = {},
+    extraHeaders: Readonly<Record<string, ResponseHeaderValue>> = {},
     baseHeaders: Readonly<Record<string, string>> = DEFAULT_SECURITY_HEADERS,
     isBase64Encoded = false,
 ): HttpResponse {
@@ -123,7 +124,7 @@ export function renderRawResponse(
 export function renderResponse(
     status: number,
     payload: unknown,
-    extraHeaders: Readonly<Record<string, string>> = {},
+    extraHeaders: Readonly<Record<string, ResponseHeaderValue>> = {},
     baseHeaders: Readonly<Record<string, string>> = DEFAULT_SECURITY_HEADERS,
 ): HttpResponse {
     // 204 按 HTTP 语义不带 body：CORS 预检等无内容响应不应输出 "null"

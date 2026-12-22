@@ -18,10 +18,13 @@ export interface HttpEvent {
     readonly requestContext?: unknown
 }
 
+/** 响应头值：单值或同名字段多值（如多条 Set-Cookie），由 Node setHeader 原样输出 */
+export type ResponseHeaderValue = string | readonly string[]
+
 /** 云函数返回值：文本与二进制都经 statusCode + headers + body 承载 */
 export interface HttpResponse {
     readonly statusCode: number
-    readonly headers: Record<string, string>
+    readonly headers: Record<string, ResponseHeaderValue>
     readonly body: string
     readonly isBase64Encoded: boolean
 }

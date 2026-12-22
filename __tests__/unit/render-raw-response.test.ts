@@ -11,9 +11,12 @@ import {
     DEFAULT_SECURITY_HEADERS,
     type DispatchResult,
     renderRawResponse,
+    renderResponse,
     type HttpResponse,
     type RequestScopeBase,
 } from '../../packages/runtime/src/middleware'
+import { isValidHeaderValue } from '../../packages/runtime/src/middleware/http/response'
+import { writeResponse } from '../../packages/runtime/src/middleware/http/server'
 import type { FunctionResponse } from '../../packages/runtime/src/shared/envelope'
 
 /** 最小入口：分发固定返回原始载荷，用于验证渲染钩子接线 */
@@ -88,5 +91,61 @@ describe('入口渲染钩子', () => {
         expect(body.result).toBeUndefined()
         expect(body.code).toBe('INTERNAL_ERROR')
         expect(response.headers['Content-Type']).toBe('application/json; charset=utf-8')
+    })
+})
+
+describe('多值响应头', () => {
+    it('isValidHeaderValue 逐项校验数组，空数组与含控制字符项被拒', () => {
+        expect(isValidHeaderValue(['Set-Cookie: a=1', 'Set-Cookie: b=2'])).toBe(true)
+        expect(isValidHeaderValue([])).toBe(false)
+        expect(isValidHeaderValue(['ok', 'bad\r\nX-Injected: 1'])).toBe(false)
+    })
+
+    it('renderResponse 保留数组形态的多条 Set-Cookie', () => {
+        const cookies = ['wbo_sid=aaa; HttpOnly; Secure', 'wbo_refresh=bbb; HttpOnly; Secure']
+        const response = renderResponse(200, { requestId: 'r1', result: { ok: true } }, { 'Set-Cookie': cookies })
+        expect(response.headers['Set-Cookie']).toEqual(cookies)
+        expect(response.headers['X-Frame-Options']).toBe('DENY')
+    })
+
+    it('数组头含非法项时整条丢弃，不污染响应', () => {
+        const response = renderResponse(200, { requestId: 'r1' }, {
+            'Set-Cookie': ['wbo_sid=aaa', 'bad\r\nX-Injected: 1'],
+        })
+        expect(response.headers['Set-Cookie']).toBeUndefined()
+    })
+
+    it('writeResponse 通过 setHeader 输出多条 Set-Cookie', () => {
+        const cookies = ['wbo_sid=aaa; HttpOnly', 'wbo_refresh=bbb; HttpOnly']
+        const headers: Record<string, string | string[]> = { 'Set-Cookie': cookies }
+        const setHeaderCalls: Array<[string, string | string[]]> = []
+        const fakeResponse = {
+            statusCode: 0,
+            setHeader(key: string, value: string | string[]): void {
+                setHeaderCalls.push([key, value])
+            },
+            end(): void {},
+        }
+        writeResponse(fakeResponse as never, {
+            statusCode: 200,
+            headers,
+            body: '{}',
+            isBase64Encoded: false,
+        })
+        expect(setHeaderCalls).toContainEqual(['Set-Cookie', cookies])
+    })
+
+    it('resolveResponseHeaders 回调可返回多条 Set-Cookie', async () => {
+        const main = createHttpFunction<RequestScopeBase, { readonly code?: string }>({
+            createScope: createBaseScope,
+            dispatch: (): Promise<DispatchResult<{ readonly code?: string }>> =>
+                Promise.resolve({ status: 200, payload: { code: undefined } }),
+            normalizeError: (): DispatchResult<{ readonly code?: string }> => ({ status: 500, payload: { code: 'INTERNAL_ERROR' } }),
+            resolveResponseHeaders: (): Readonly<Record<string, readonly string[]>> => ({
+                'Set-Cookie': ['wbo_sid=aaa; HttpOnly', 'wbo_refresh=bbb; HttpOnly'],
+            }),
+        })
+        const response = await main({ httpMethod: 'GET', path: '/x', headers: {} })
+        expect(response.headers['Set-Cookie']).toEqual(['wbo_sid=aaa; HttpOnly', 'wbo_refresh=bbb; HttpOnly'])
     })
 })

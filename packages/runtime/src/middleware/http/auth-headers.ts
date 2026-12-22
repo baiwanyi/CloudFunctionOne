@@ -8,8 +8,8 @@
 /** Bearer 令牌匹配：scheme 大小写不敏感，令牌不得含空白 */
 const BEARER_PATTERN = /^Bearer\s+(\S+)$/i
 
-/** Bearer 令牌长度上限：超长令牌不进入后续摘要/HMAC 计算，防资源消耗 */
-const MAX_BEARER_TOKEN_LENGTH = 512
+/** Bearer 令牌长度上限：与验签层 JWT 上限对齐，避免合法 access_token 被误判为缺失 */
+const MAX_BEARER_TOKEN_LENGTH = 8192
 
 /** User-Agent 默认截断长度：超长 UA 会把日志字段撑大 */
 const DEFAULT_USER_AGENT_MAX_LENGTH = 120

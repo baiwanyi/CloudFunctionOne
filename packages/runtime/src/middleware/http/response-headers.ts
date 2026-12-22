@@ -6,7 +6,7 @@
  * 6 项安全头由 renderResponse 统一补齐，本模块只产出需要合并的增量头。
  */
 import { resolveCorsHeaders } from './cors'
-import type { DispatchResult } from './types'
+import type { DispatchResult, ResponseHeaderValue } from './types'
 import { isRecord } from '../guards'
 
 /** 按头名读取原始事件头：键大小写不敏感，避免平台保留原始大小写时漏读 */
@@ -30,11 +30,11 @@ export function readEventOrigin(event: unknown): string | undefined {
 export function collectResponseHeaders<TPayload, TScope>(
     requestOrigin: string | undefined,
     corsOrigins: readonly string[] | (() => readonly string[]),
-    extraHeadersFor: ((result: DispatchResult<TPayload>, scope: TScope) => Readonly<Record<string, string>> | undefined) | undefined,
+    extraHeadersFor: ((result: DispatchResult<TPayload>, scope: TScope) => Readonly<Record<string, ResponseHeaderValue>> | undefined) | undefined,
     result: DispatchResult<TPayload>,
     scope: TScope,
-): Readonly<Record<string, string>> {
-    const extraHeaders: Record<string, string> = {}
+): Readonly<Record<string, ResponseHeaderValue>> {
+    const extraHeaders: Record<string, ResponseHeaderValue> = {}
     try {
         const allowedOrigins = typeof corsOrigins === 'function' ? corsOrigins() : corsOrigins
         Object.assign(extraHeaders, resolveCorsHeaders(requestOrigin, allowedOrigins))
