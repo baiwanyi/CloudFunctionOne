@@ -240,8 +240,16 @@ describe('SDK 内核：实例缓存与配置快照', () => {
         const cyclic: Record<string, unknown> = {}
         cyclic['self'] = cyclic
 
-        expect(() => cache.buildKey({ env: 'env-cyclic', context: cyclic })).toThrow(TypeError)
-        expect(() => cache.buildKey({ env: 'env-bigint', context: { n: BigInt(1) } })).toThrow(TypeError)
+        expect(() => cache.buildKey({ env: 'env-cyclic', context: cyclic })).toThrow(CloudBaseSdkError)
+        expect(() => cache.buildKey({ env: 'env-cyclic', context: cyclic })).toThrow(expect.objectContaining({
+            code: 'CONFIG_INVALID',
+            message: 'context 存在循环引用',
+        }))
+        expect(() => cache.buildKey({ env: 'env-bigint', context: { n: BigInt(1) } })).toThrow(CloudBaseSdkError)
+        expect(() => cache.buildKey({ env: 'env-bigint', context: { n: BigInt(1) } })).toThrow(expect.objectContaining({
+            code: 'CONFIG_INVALID',
+            message: 'context 不支持 BigInt',
+        }))
     })
 
     it('配置快照剔除 context 与全部密钥字段', () => {
