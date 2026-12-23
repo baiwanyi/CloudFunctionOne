@@ -13,7 +13,11 @@ function reportFailure(label: string, error: unknown, strict: boolean): void {
         throw error
     }
     const detail = error instanceof Error ? error.message : String(error)
-    console.error(`[middleware] ${label} 失败`, sanitizeText(detail, 80))
+    // 降级摘要以结构化 info 级输出，确保 CLS 仅采集 info 级 stdout 时依然可见
+    console.info(JSON.stringify({
+        '[middleware]': label,
+        detail: sanitizeText(detail, 80),
+    }))
 }
 
 /**

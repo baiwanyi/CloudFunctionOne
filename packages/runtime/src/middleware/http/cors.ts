@@ -42,7 +42,8 @@ export function assertCorsOrigins(origins: readonly string[]): void {
 
 /**
  * 按白名单解析 CORS 响应头。
- * 命中返回 `Access-Control-Allow-Origin: <精确来源>`、`Vary: Origin` 与暴露头；
+ * 命中返回 `Access-Control-Allow-Origin: <精确来源>`、`Access-Control-Allow-Credentials: true`、
+ * `Access-Control-Expose-Headers` 与 `Vary: Origin`（带 Cookie 的跨域请求需要凭据头）；
  * 未命中、来源非法或白名单含 `*` 时返回空对象。
  */
 export function resolveCorsHeaders(
@@ -61,6 +62,7 @@ export function resolveCorsHeaders(
     }
     return {
         'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Expose-Headers': EXPOSED_HEADERS,
         Vary: 'Origin',
     }

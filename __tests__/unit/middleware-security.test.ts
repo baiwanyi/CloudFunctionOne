@@ -445,19 +445,21 @@ describe('副作用安全执行', () => {
     })
 
     it('等待版吞掉 Error 并记录脱敏摘要', async () => {
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
         await expect(runSideEffectSafely('测试副作用', () => { throw new Error('可跳过') })).resolves.toBeUndefined()
-        expect(spy).toHaveBeenCalledWith('[middleware] 测试副作用 失败', '可跳过')
+        const payload = JSON.parse(String(spy.mock.calls[0]?.[0] ?? '{}')) as Record<string, unknown>
+        expect(payload['[middleware]']).toBe('测试副作用')
+        expect(payload['detail']).toBe('可跳过')
     })
 
     it('等待版对非 Error 值重抛', async () => {
         const nonError: unknown = '非错误值'
-        vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        vi.spyOn(console, 'info').mockImplementation(() => undefined)
         await expect(runSideEffectSafely('测试副作用', () => Promise.reject(nonError))).rejects.toBe(nonError)
     })
 
     it('等待版处理异步拒绝', async () => {
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
         await runSideEffectSafely('异步副作用', async () => {
             await Promise.resolve()
             throw new Error('异步失败')
@@ -466,19 +468,19 @@ describe('副作用安全执行', () => {
     })
 
     it('等待版成功时不输出日志', async () => {
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
         await runSideEffectSafely('成功副作用', () => undefined)
         expect(spy).not.toHaveBeenCalled()
     })
 
     it('脱离版同步抛出不影响调用方', () => {
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
         expect(() => runSideEffectDetached('同步副作用', () => { throw new Error('失败') })).not.toThrow()
         expect(spy).toHaveBeenCalledOnce()
     })
 
     it('脱离版异步拒绝不向调用方传播', async () => {
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
         expect(() => runSideEffectDetached('异步副作用', () => Promise.reject(new Error('失败')))).not.toThrow()
         await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
         expect(spy).toHaveBeenCalledOnce()
@@ -486,7 +488,7 @@ describe('副作用安全执行', () => {
 
     it('脱离版对非 Error 值也只降级记录', () => {
         const nonError: unknown = '非错误值'
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
         expect(() => runSideEffectDetached('脱离副作用', () => { throw nonError })).not.toThrow()
         expect(spy).toHaveBeenCalledOnce()
     })
