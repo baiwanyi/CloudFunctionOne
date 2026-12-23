@@ -248,7 +248,7 @@ triggers: [{ type: 'timer', name: 'jobs-every-minute', schedule: '0 */1 * * * * 
 - `name`：1–60 位字母/数字/下划线/连字符，同一函数内唯一；`schedule`：平台 7 段 cron，非空且 ≤128 字符；http 函数不支持 timer，构建期拒绝。
 - 构建时以 `{ name, type: 'timer', config: schedule }` 写入根 `.cloudbase/cloudbaserc.json` 的 `functions[].triggers`，函数级 cloudbaserc 不写。
 - 部署脚本对每个成功的 Event 函数同步触发器：`fn detail --json` 静默查询（详情含环境变量，输出不回显/不落日志）→ 对比（一致保留、多余或 cron 变更删除、缺失创建）→ 只管理 `Type=timer`；平台无更新 API，cron 变更先删后建，删除失败跳过同名创建；同步失败计入结果但不中断其余函数。`--dry-run` 只打印期望与命令模板，不查询云端。
-- **V2（`Functions.Backend=cbf`）不支持定时触发器**：`tcb fn trigger create` 报「未找到指定的函数」，`cbf deploy` 在同步阶段失败。替代：① PostgreSQL 用 `pg_cron + tencentdb_scf`（通过 SQL 向网关 `/v1/functions/<函数名>` POST，自动注入 `Authorization: Bearer <API Key>`，仅允许 CloudBase 网关域名；调度函数构造与 `normalizeTimerEvent` 对齐的 Timer 事件 body，复用 `scheduler.ts` 的窗口调度、任务锁与幂等；5 字段 cron 或 `N seconds/minutes/hours/days` 间隔语法，6 字段不触发）；② 云开发工作流（上海地域，最小间隔 15 分钟，通过「调用云开发资源」节点调云函数）；③ 云托管或外部定时器（`POST https://<envId>.api.tcloudbasegateway.com/v1/functions/<函数名>`，`Authorization: Bearer <API Key>`）。
+- **V2（`Functions.Backend=cbf`）不支持定时触发器**：`tcb fn trigger create` 报「未找到指定的函数」，`cbf deploy` 在同步阶段失败。替代：① PostgreSQL 用 `pg_cron + tencentdb_scf`（通过 SQL 向网关 `/v1/functions/<函数名>` POST，自动注入 `Authorization: Bearer <API Key>`，仅允许 CloudBase 网关域名；调度函数构造与 `normalizeTimerEvent` 对齐的 Timer 事件 body，复用 `scheduler.ts` 的窗口调度、任务锁与幂等；5 字段 cron 或 `N seconds/minutes/hours/days` 间隔语法，6 字段不触发）；② 云开发工作流（上海地域，最小间隔 15 分钟，通过「调用云开发资源」节点调云函数）；③ 云托管或外部定时器（`POST https://<envId>.api.tcloudbasegateway.com/v1/functions/<函数名>`，`Authorization: Bearer <API Key>`）。共享型 PG（`TenantType=SHARED`）无法安装或预加载 `pg_cron`（SQLSTATE 42501），此时仅能用 `tencentdb_scf` 做按需或外部定时调用；边界与实测结论详见 [`docs/使用文档.md`](./docs/使用文档.md)。
 
 ### 9.5 网关路由管理
 
