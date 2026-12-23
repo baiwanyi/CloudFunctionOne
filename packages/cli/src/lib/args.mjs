@@ -8,6 +8,7 @@
 const BOOLEAN_FLAGS = new Set([
     'json', 'dry-run', 'verbose', 'version', 'v', 'help', 'h', 'list', 'device',
     'fail-on-budget', 'update-baseline', 'report', 'allow-empty-env-id', 'watch', 'w', 'yes',
+    'all', 'force', 'skip-build', 'skip-verify',
 ])
 
 /** 取值型标志白名单：这些标志允许以 `-` 开头的值（如负数） */

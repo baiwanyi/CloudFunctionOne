@@ -82,8 +82,9 @@ export const main = defineFunction<Scope, Payload>({
 | `pnpm run cbf invoke health --event '{"httpMethod":"GET","path":"/health"}'` | 直接调用 Event 形态函数 |
 | `pnpm run cbf smoke --only health` | 进程内冒烟，只把 5xx、缺安全头、四字段包络缺失判失败 |
 | `pnpm run cbf smoke --device` | 线上设备链路，需 `CLOUDBASE_APIKEY` + `CLOUDBASE_GATEWAY_BASE`（可用 `--base` 临时指定） |
-| `pnpm run deploy` | prepare-env → build → 自检 → 逐函数部署，需 `tcb login` |
-| `pnpm run cbf deploy --dry-run` | 仅预览，不构建不上传 |
+| `pnpm run deploy` | prepare-env → 增量构建 → 定向自检 → 并发部署变更函数（核对产物摘要与云端 ModTime），需 `tcb login` |
+| `pnpm run cbf deploy --only <fn> \| --all \| --force` | 单函数/含框架内建函数/强制重传；默认仅消费端函数，产物未变且云端 ModTime 一致时跳过 |
+| `pnpm run cbf deploy --dry-run` | 仅预览，不构建不上传，标注预计跳过函数 |
 | `pnpm run cbf sync --list` | 只读列出框架自带函数及策略 |
 | `pnpm audit` | 依赖安全审计 |
 

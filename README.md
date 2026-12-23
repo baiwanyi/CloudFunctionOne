@@ -29,8 +29,10 @@ pnpm run check:standards
 pnpm run build
 pnpm run verify:bundle
 pnpm run cbf smoke --only health  # 本地冒烟，无需部署
-pnpm run deploy                   # 需先 tcb login
+pnpm run deploy                   # 需先 tcb login，默认仅部署变更的消费端函数
 ```
+
+`cbf deploy` 支持 `--only <fn>`（单函数强制上传）、`--all`（含框架内建函数）、`--force`（忽略跳过判定）、`--skip-build` / `--skip-verify`、`--dry-run`。默认按产物摘要与云端 `ModTime` 跳过未变更函数；消费端通过 `pnpm run cloudbase:deploy --only <fn>` 调用时不要加 `--`。
 
 > pnpm 12 首次安装可能提示 `ERR_PNPM_IGNORED_BUILDS`（esbuild 的 postinstall 被拦）。`pnpm-workspace.yaml` 已声明 `allowBuilds`（pnpm 11）与 `onlyBuiltDependencies`（pnpm 12）；若仍报错，执行一次 `pnpm approve-builds` 选择 esbuild。
 

@@ -221,4 +221,18 @@ describe('cbf 命令入口', () => {
             rmSync(projectDir, { recursive: true, force: true })
         }
     })
+
+    it('deploy --help 列出目标选择与跳过开关', () => {
+        const result = runCli(['deploy', '--help'])
+        expect(result.status).toBe(0)
+        expect(result.stdout).toContain('--all')
+        expect(result.stdout).toContain('--skip-build')
+        expect(result.stdout).toContain('--skip-verify')
+    })
+
+    it('deploy 同时传 --all 与 --only 以用法错误退出', () => {
+        const result = runCli(['deploy', '--all', '--only', 'auth'])
+        expect(result.status).toBe(2)
+        expect(result.stderr).toContain('E_USAGE')
+    })
 })

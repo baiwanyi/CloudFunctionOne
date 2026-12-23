@@ -18,20 +18,22 @@ const MAX_BUFFER = 16 * 1024 * 1024
  * @param {{ root: string, json: boolean }} ctx CLI 上下文
  * @param {string} relativeScript 相对项目根的脚本路径
  * @param {readonly string[]} argv 传给脚本的参数
+ * @param {{ timeoutMs?: number }} options 可选执行参数
  * @returns {{ status: number, stdout: string, stderr: string }}
  */
-export function runScript(ctx, relativeScript, argv = []) {
+export function runScript(ctx, relativeScript, argv = [], options = {}) {
+    const { timeoutMs = TIMEOUT_MS } = options
     const scriptPath = path.join(packageRoot, relativeScript)
     const result = spawnSync(process.execPath, [scriptPath, ...argv], {
         cwd: ctx.root,
         encoding: 'utf8',
         stdio: ctx.json ? 'pipe' : 'inherit',
-        timeout: TIMEOUT_MS,
+        timeout: timeoutMs,
         maxBuffer: MAX_BUFFER,
     })
     if (result.error !== undefined) {
         if (result.error.code === 'ETIMEDOUT') {
-            throw new CliError(`执行 ${relativeScript} 超时（${String(TIMEOUT_MS)}ms）`, EXIT.NETWORK, 'E_TIMEOUT')
+            throw new CliError(`执行 ${relativeScript} 超时（${String(timeoutMs)}ms）`, EXIT.NETWORK, 'E_TIMEOUT')
         }
         if (result.error.code === 'ENOBUFS') {
             throw new CliError(`执行 ${relativeScript} 输出超过 ${String(MAX_BUFFER)} 字节上限`, EXIT.FAILURE, 'E_OUTPUT')

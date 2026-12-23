@@ -12,6 +12,9 @@
  * 关键约束：包内函数按 .env 的 CLOUDBASE_FUNCTIONS 白名单选择（required 始终构建），
  * 消费端 cloudfunctions/ 自建函数全部参与，与包内同名即报错；
  * 当框架包与消费端指向同一目录（本仓库自构建）时只按框架包处理，避免同一批目录被判为同名冲突；
+ * 构建结果标注每个函数的 framework/consumer 来源并写入 .cloudbase/manifest.json，供 deploy 选择默认部署目标；
+ * 传入 only 时走增量构建：只重建目标函数目录，保留其余产物与来源记录，根 cloudbaserc.json 仍覆盖全部可构建函数；
+ * 独立产物目录以并发度 3 构建，共享依赖缓存按目录串行初始化一次后并发硬链接复用；
  * 产物统一落在消费端 .cloudbase/；
  * .env 与依赖清单以消费方项目根为基准（CBF_ROOT 优先，否则 cwd）；
  * SDK 因 createRequire(import.meta.url) 无法内联，保持 external，
@@ -25,8 +28,11 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { collectDependencyClosure, materializeDependencies, measureGzip } from './lib/dependencies.mjs'
-import { resetDistDirectory } from './lib/dist-utils.mjs'
+import {
+    collectDependencyClosure, computeDeployHash, materializeDependencies, measureGzip,
+    pruneUnreachableDependencies, traceReachableFiles,
+} from './lib/dependencies.mjs'
+import { removeDirectory, resetDistDirectory } from './lib/dist-utils.mjs'
 import {
     buildFunctionEnvVariables,
     buildRootConfig,
@@ -81,10 +87,11 @@ exec node server.js
 
 /**
  * 执行一次完整构建。
- * @param {{ silent?: boolean }} options silent 为 true 时进度写 stderr，保证 `--json` 下 stdout 只有结果对象
+ * @param {{ silent?: boolean, only?: readonly string[] | null }} options silent 为 true 时进度写 stderr，
+ * only 为增量构建的目标函数名列表，省略或 null 时全量重建
  * @returns {Promise<{ manifestHash: string, functions: Array<{ name: string }> }>}
  */
-export async function buildAll({ silent = false } = {}) {
+export async function buildAll({ silent = false, only = null } = {}) {
 const log = silent ? (...args) => console.error(...args) : console.log
 
 const envValues = loadEnvFile(path.join(projectRoot, '.env'))
@@ -139,6 +146,19 @@ if (functionDirs.length === 0) {
 const functionNames = functionDirs.map((dir) => path.basename(dir))
 const functionConfigs = new Map(functionNames.map((name) => [name, allFunctionConfigs.get(name)]))
 const functionDirByName = new Map(functionDirs.map((dir) => [path.basename(dir), dir]))
+const functionSources = new Map([
+    ...frameworkSelected.map((item) => [item.name, 'framework']),
+    ...consumerFunctions.map((item) => [item.name, 'consumer']),
+])
+const manifestPath = path.join(distRoot, 'manifest.json')
+const buildNames = only === null ? functionNames : [...new Set(only)]
+if (only !== null) {
+    const unknown = buildNames.filter((name) => !functionNames.includes(name))
+    if (unknown.length > 0) {
+        throw new Error(`[build] --only 指定的函数未找到源码：${unknown.join('、')}（可构建：${functionNames.join('、')}）`)
+    }
+}
+const isIncremental = only !== null
 
 /** 逐函数产物体积：供 CLI 体积报告与基线对比（gzip 字节数为准，原始体积随 minify 版本漂移） */
 const builtFunctions = []
@@ -151,6 +171,7 @@ const sdkManifest = JSON.parse(readFileSync(sdkManifestPath, 'utf8'))
 const runtimeDependencies = sdkManifest.dependencies ?? {}
 const manifestTextOf = (name) => `${JSON.stringify({ name, private: true, dependencies: runtimeDependencies }, null, 4)}\n`
 const manifestHash = createHash('sha256').update(manifestTextOf('runtime')).digest('hex').slice(0, 8)
+const sharedDepsRoot = path.join(projectRoot, 'node_modules', '.cache', 'cbf-deps')
 
 const expandedEnvId = expandEnv('{{env.CLOUDBASE_ENV_ID}}')
 const missingRequiredKeys = findMissingRequiredKeys(envValues)
@@ -158,10 +179,20 @@ if (missingRequiredKeys.length > 0) {
     throw new Error(`[build] .env 必填项为空：${missingRequiredKeys.join('、')}；请补齐后重试`)
 }
 
-resetDistDirectory(projectRoot, distRoot)
+if (isIncremental) {
+    if (!existsSync(manifestPath)) {
+        throw new Error('[build] 增量构建未找到 .cloudbase/manifest.json，请先执行 build')
+    }
+} else {
+    resetDistDirectory(projectRoot, distRoot)
+}
 
-for (const functionName of functionNames) {
+const buildConcurrency = 3
+const buildOne = async (functionName) => {
     const deployDir = path.join(distRoot, functionName)
+    if (isIncremental) {
+        removeDirectory(deployDir)
+    }
     mkdirSync(deployDir, { recursive: true })
     const bundlePath = path.join(deployDir, 'index.js')
 
@@ -261,8 +292,20 @@ for (const functionName of functionNames) {
         if (skipped.length > 0) {
             throw new Error(`[build] ${functionName}/ 无法解析依赖：${skipped.join('、')}；缺包只会在运行时暴露，构建中止`)
         }
-        const { bytes, count } = materializeDependencies(resolved, path.join(deployDir, 'node_modules'))
-        dependencySummary = `${count} 个包 / ${(bytes / 1024 / 1024).toFixed(2)} MiB`
+        const pruned = pruneUnreachableDependencies(resolved, bundleText)
+        const reachableFiles = traceReachableFiles(pruned.resolved, bundleText)
+        const fileDigest = [...reachableFiles.entries()]
+            .map(([name, files]) => `${name}:${files === null ? '*' : [...files].sort().join('|')}`)
+            .sort()
+            .join(';')
+        const depsKey = createHash('sha256').update(`${manifestHash}|${fileDigest}`).digest('hex').slice(0, 12)
+        const { bytes, count, linked, copied } = await materializeDependencies(
+            pruned.resolved,
+            path.join(deployDir, 'node_modules'),
+            path.join(sharedDepsRoot, depsKey),
+            reachableFiles,
+        )
+        dependencySummary = `${count} 个包 / ${(bytes / 1024 / 1024).toFixed(2)} MiB（剔除未引用 ${pruned.removed.length} 个；硬链接 ${linked} / 复制 ${copied}）`
     }
 
     writeFileSync(path.join(deployDir, 'package.json'), manifestTextOf(`${functionName}-deploy`))
@@ -284,15 +327,38 @@ for (const functionName of functionNames) {
     const gzipSummary = serverGzip === null
         ? `gzip ${(indexGzip.gzBytes / 1024).toFixed(1)} KiB`
         : `gzip index ${(indexGzip.gzBytes / 1024).toFixed(1)} KiB / server ${(serverGzip.gzBytes / 1024).toFixed(1)} KiB`
-    log(
-        `[build] ${functionName}/ 完成（index.js ${(indexGzip.rawBytes / 1024).toFixed(1)} KiB，${gzipSummary}，依赖 ${dependencySummary}，manifest ${manifestHash}）`,
-    )
-    builtFunctions.push({
+    return {
         name: functionName,
+        source: functionSources.get(functionName),
+        hash: await computeDeployHash(deployDir),
         indexBytes: indexGzip.rawBytes,
         indexGzipBytes: indexGzip.gzBytes,
         serverBytes: serverGzip === null ? null : serverGzip.rawBytes,
         serverGzipBytes: serverGzip === null ? null : serverGzip.gzBytes,
+        summary: `[build] ${functionName}/ 完成（index.js ${(indexGzip.rawBytes / 1024).toFixed(1)} KiB，${gzipSummary}，依赖 ${dependencySummary}，manifest ${manifestHash}）`,
+    }
+}
+
+const built = new Array(buildNames.length)
+let cursor = 0
+const runWorker = async () => {
+    while (cursor < buildNames.length) {
+        const index = cursor
+        cursor += 1
+        built[index] = await buildOne(buildNames[index])
+    }
+}
+await Promise.all(Array.from({ length: Math.min(buildConcurrency, buildNames.length) }, () => runWorker()))
+for (const item of built) {
+    log(item.summary)
+    builtFunctions.push({
+        name: item.name,
+        source: item.source,
+        hash: item.hash,
+        indexBytes: item.indexBytes,
+        indexGzipBytes: item.indexGzipBytes,
+        serverBytes: item.serverBytes,
+        serverGzipBytes: item.serverGzipBytes,
     })
 }
 
@@ -307,6 +373,20 @@ const config = buildRootConfig({
 })
 writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8')
 log(`[build] cloudbaserc.json 已生成，包含 ${functionNames.length} 个函数`)
+
+// 部署清单：与产物同批生成，供 deploy 按来源选择默认目标（不写入 cloudbaserc.json 避免影响平台 CLI）；
+// 增量构建时合并已有来源记录，使未重建函数的来源不丢失。
+const existingSources = isIncremental ? JSON.parse(readFileSync(manifestPath, 'utf8')).functions : []
+const sourcesByName = new Map(existingSources.map((item) => [item.name, item.source]))
+const hashesByName = new Map(existingSources.map((item) => [item.name, item.hash]))
+for (const item of builtFunctions) {
+    sourcesByName.set(item.name, item.source)
+    hashesByName.set(item.name, item.hash)
+}
+const manifestFunctions = functionNames
+    .filter((name) => sourcesByName.has(name))
+    .map((name) => ({ name, source: sourcesByName.get(name), hash: hashesByName.get(name) ?? '' }))
+writeFileSync(manifestPath, `${JSON.stringify({ functions: manifestFunctions }, null, 4)}\n`, 'utf8')
 
 return {
     manifestHash,

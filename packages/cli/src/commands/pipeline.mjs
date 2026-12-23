@@ -2,7 +2,8 @@
  * 流水线命令：build / verify / check / deploy，全部复用既有 scripts/ 实现。
  * 复用约定：本层只负责「顺序、退出码映射与结构化输出」，构建与部署细节仍由 scripts/ 承担。
  * 关键约束：build 必须先准备 .env 再打包；deploy 内部先构建，构建失败不得进入上传阶段；
- * deploy 的 --only 透传给部署脚本以支持分批上线；未实现的能力必须显式拒绝，不做静默忽略。
+ * deploy 默认只部署消费端函数并跳过摘要未变者，--all 含框架内建函数，--force/--only 强制上传；
+ * 未实现的能力必须显式拒绝，不做静默忽略。
  */
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,8 +16,9 @@ import { compareSizes, readBaseline, renderReport, writeBaseline } from '../lib/
 /**
  * 执行构建：环境准备仍走脚本，构建主体直接调用导出的 `buildAll`（少一层进程，
  * 且 `--json` 下由 `silent` 把进度转到 stderr，保证 stdout 只有一个结果对象）。
+ * 传入 only 时只重建目标函数，其余产物与来源清单保持不变。
  */
-async function runBuild(ctx) {
+async function runBuild(ctx, only = null) {
     const prepare = runScript(ctx, 'scripts/build/prepare-env.mjs')
     if (prepare.status !== EXIT.OK) {
         throw new CliError(
@@ -28,7 +30,7 @@ async function runBuild(ctx) {
     const moduleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'build', 'build-functions.mjs')).href
     const { buildAll } = await import(moduleUrl)
     try {
-        return await buildAll({ silent: ctx.json })
+        return await buildAll({ silent: ctx.json, only })
     } catch (error) {
         throw new CliError(
             `构建失败：${error instanceof Error ? error.message : String(error)}`,
@@ -84,7 +86,7 @@ export const verify = {
     async run(ctx, { flags }) {
         const moduleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'build', 'verify-bundle.mjs')).href
         const { verifyBundles } = await import(moduleUrl)
-        const result = verifyBundles({
+        const result = await verifyBundles({
             allowEmptyEnvId: readFlag(flags, 'allow-empty-env-id'),
             log: ctx.json ? silentLog : (line) => process.stdout.write(`${line}\n`),
         })
@@ -125,20 +127,37 @@ export const check = {
     },
 }
 
-/** 部署：先构建，再逐函数上传；--only 只部署指定函数（逗号分隔），用于分批上线 */
+/** 部署总超时：多函数串行上传与路由校正需要远超单条 CLI 命令的时间上限 */
+const DEPLOY_TIMEOUT_MS = 600_000
+
+/** 部署：构建一次后按来源选择目标并逐函数上传；--only 分批，--all 含框架内建函数 */
 export const deploy = {
-    summary: '构建后逐函数部署（需先 tcb login）',
+    summary: '构建后部署变更的消费端云函数（--all/--force/--only；需先 tcb login）',
     async run(ctx, { flags }) {
+        const all = readFlag(flags, 'all')
         const only = readValue(flags, 'only')
-        // dry-run 只预演部署命令：不执行构建，避免改写 .env 与 dist/ 产物
-        if (!ctx.dryRun) {
-            await runBuild(ctx)
+        if (all && only !== null) {
+            throw new CliError('--all 与 --only 不能同时使用', EXIT.USAGE, 'E_USAGE')
+        }
+        const force = readFlag(flags, 'force')
+        const skipBuild = readFlag(flags, 'skip-build')
+        const skipVerify = readFlag(flags, 'skip-verify')
+        // dry-run 只预演部署命令：不执行构建，避免改写 .env 与 dist/ 产物；
+        // --only 时只增量重建目标函数，避免为单函数部署全量重建所有产物
+        const onlyNames = only === null
+            ? null
+            : only.split(',').map((name) => name.trim()).filter((name) => name.length > 0)
+        if (!ctx.dryRun && !skipBuild) {
+            await runBuild(ctx, onlyNames)
         }
         // --dry-run 透传给部署脚本：只打印命令、不做云端查询与上传，因此无需登录
         const result = runScript(ctx, 'scripts/deploy/deploy-functions.mjs', [
             ...(ctx.dryRun ? ['--dry-run'] : []),
+            ...(skipVerify ? ['--skip-verify'] : []),
+            ...(all ? ['--all'] : []),
+            ...(force ? ['--force'] : []),
             ...(only === null ? [] : ['--only', only]),
-        ])
+        ], { timeoutMs: DEPLOY_TIMEOUT_MS })
         if (result.status !== EXIT.OK) {
             throw new CliError('部署失败：请查看上方输出', EXIT.FAILURE, 'E_DEPLOY', {
                 stdout: result.stdout,

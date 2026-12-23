@@ -1,11 +1,14 @@
 /**
- * 构建脚本纯函数测试：覆盖环境变量解析、模板展开与必填键校验，防止空值放行回归。
+ * 构建脚本纯函数测试：覆盖环境变量解析、模板展开、必填键校验与依赖可达性剪枝。
  * 复用约定：被测模块是 scripts/build/lib 下的 ESM .mjs 纯函数，不读真实 .env、不调用 CLI；
  * 用 createRequire 加载避免 TS 对无声明 .mjs 的静态解析报错。
  * 关键约束：空串与纯空白必须视为未配置并保留模板，必填键任一为空即被 findMissingRequiredKeys 捕获；
- * 可选键未配置时进入 skippedKeys，不得与必填键一起判为未解析。
+ * 依赖剪枝只剔除无静态引用且无动态 require 的包，防止运行时缺包。
  */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 type EnvConfig = {
@@ -20,8 +23,27 @@ type EnvConfig = {
     parseEnvValue: (raw: string) => string
 }
 
+type Dependencies = {
+    computeDeployHash: (deployDir: string) => Promise<string>
+    materializeDependencies: (
+        resolved: Map<string, { root: string, version: string }>,
+        targetDirectory: string,
+        cacheDirectory?: string | null,
+        reachableFiles?: Map<string, Set<string> | null> | null,
+    ) => Promise<{ bytes: number, count: number, linked?: number, copied?: number }>
+    pruneUnreachableDependencies: (
+        resolved: Map<string, { root: string, version: string }>,
+        entryText: string,
+    ) => { resolved: Map<string, { root: string, version: string }>, removed: string[] }
+    traceReachableFiles: (
+        resolved: Map<string, { root: string, version: string }>,
+        entryText: string,
+    ) => Map<string, Set<string> | null>
+}
+
 const require = createRequire(import.meta.url)
 const envConfig = require('../../scripts/build/lib/env-config.mjs') as EnvConfig
+const deps = require('../../scripts/build/lib/dependencies.mjs') as Dependencies
 
 describe('parseEnvValue', () => {
     it('去掉成对引号', () => {
@@ -133,5 +155,131 @@ describe('buildFunctionEnvVariables', () => {
         )
         expect(unresolvedKeys).toEqual(['CLOUDBASE_MASTER_KEY'])
         expect(skippedKeys).toEqual([])
+    })
+})
+
+/** 在临时目录下构造最小包，用于依赖可达性剪枝测试 */
+function makePackage(
+    base: string,
+    name: string,
+    files: Record<string, string>,
+    dependencies: Record<string, string> = {},
+): string {
+    const root = path.join(base, 'node_modules', name)
+    mkdirSync(root, { recursive: true })
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name, version: '1.0.0', dependencies }))
+    for (const [relative, content] of Object.entries(files)) {
+        const target = path.join(root, relative)
+        mkdirSync(path.dirname(target), { recursive: true })
+        writeFileSync(target, content)
+    }
+    return root
+}
+
+describe('pruneUnreachableDependencies', () => {
+    it('只保留产物与依赖包内实际 require 可达的包', () => {
+        const base = mkdtempSync(path.join(tmpdir(), 'cbf-deps-'))
+        try {
+            const resolved = new Map([
+                ['root-pkg', { root: makePackage(base, 'root-pkg', { 'index.js': 'require("used-pkg")' }, {
+                    'used-pkg': '1.0.0',
+                    'unused-pkg': '1.0.0',
+                }), version: '1.0.0' }],
+                ['used-pkg', { root: makePackage(base, 'used-pkg', { 'index.js': 'module.exports = 1' }), version: '1.0.0' }],
+                ['unused-pkg', { root: makePackage(base, 'unused-pkg', { 'index.js': 'module.exports = 2' }), version: '1.0.0' }],
+            ])
+            const result = deps.pruneUnreachableDependencies(resolved, 'require("root-pkg")')
+            expect([...result.resolved.keys()].sort()).toEqual(['root-pkg', 'used-pkg'])
+            expect(result.removed).toEqual(['unused-pkg'])
+            expect(resolved.size).toBe(3)
+        } finally {
+            rmSync(base, { recursive: true, force: true })
+        }
+    })
+
+    it('包内存在动态 require 时保留其全部声明依赖', () => {
+        const base = mkdtempSync(path.join(tmpdir(), 'cbf-deps-'))
+        try {
+            const resolved = new Map([
+                ['root-pkg', { root: makePackage(base, 'root-pkg', { 'index.js': 'require(name)' }, {
+                    'dynamic-pkg': '1.0.0',
+                }), version: '1.0.0' }],
+                ['dynamic-pkg', { root: makePackage(base, 'dynamic-pkg', { 'index.js': 'module.exports = 1' }), version: '1.0.0' }],
+            ])
+            const result = deps.pruneUnreachableDependencies(resolved, 'require("root-pkg")')
+            expect([...result.resolved.keys()].sort()).toEqual(['dynamic-pkg', 'root-pkg'])
+            expect(result.removed).toEqual([])
+        } finally {
+            rmSync(base, { recursive: true, force: true })
+        }
+    })
+})
+
+describe('materializeDependencies 共享缓存', () => {
+    it('同一缓存以硬链接复用到多个函数目录且内容完整', async () => {
+        const base = mkdtempSync(path.join(tmpdir(), 'cbf-cache-'))
+        try {
+            const root = makePackage(base, 'cached-pkg', { 'index.js': 'module.exports = 1' })
+            const resolved = new Map([['cached-pkg', { root, version: '1.0.0' }]])
+            const cache = path.join(base, 'cache')
+            const first = await deps.materializeDependencies(resolved, path.join(base, 'fn1', 'node_modules'), cache)
+            const second = await deps.materializeDependencies(resolved, path.join(base, 'fn2', 'node_modules'), cache)
+            expect(first.linked).toBe(2)
+            expect(second.linked).toBe(2)
+            expect(readFileSync(path.join(base, 'fn2', 'node_modules', 'cached-pkg', 'index.js'), 'utf8')).toBe('module.exports = 1')
+        } finally {
+            rmSync(base, { recursive: true, force: true })
+        }
+    })
+})
+
+describe('traceReachableFiles', () => {
+    it('仅追踪静态 require 可达文件，排除未加载入口', () => {
+        const base = mkdtempSync(path.join(tmpdir(), 'cbf-trace-'))
+        try {
+            const root = makePackage(base, 'pkg-a', {
+                'index.js': 'require("./used.js")',
+                'used.js': 'module.exports = 1',
+                'unused.js': 'module.exports = 2',
+            })
+            const result = deps.traceReachableFiles(
+                new Map([['pkg-a', { root, version: '1.0.0' }]]),
+                'require("pkg-a")',
+            )
+            expect([...(result.get('pkg-a') ?? [])].sort()).toEqual(['index.js', 'package.json', 'used.js'])
+        } finally {
+            rmSync(base, { recursive: true, force: true })
+        }
+    })
+
+    it('包内存在动态 require 时返回 null 以保留整包', () => {
+        const base = mkdtempSync(path.join(tmpdir(), 'cbf-trace-'))
+        try {
+            const root = makePackage(base, 'pkg-a', { 'index.js': 'require(dynamicName)' })
+            const result = deps.traceReachableFiles(
+                new Map([['pkg-a', { root, version: '1.0.0' }]]),
+                'require("pkg-a")',
+            )
+            expect(result.get('pkg-a')).toBeNull()
+        } finally {
+            rmSync(base, { recursive: true, force: true })
+        }
+    })
+})
+
+describe('computeDeployHash', () => {
+    it('内容不变时摘要稳定，内容变化时摘要改变', async () => {
+        const base = mkdtempSync(path.join(tmpdir(), 'cbf-hash-'))
+        try {
+            const dir = path.join(base, 'fn')
+            mkdirSync(dir, { recursive: true })
+            writeFileSync(path.join(dir, 'index.js'), 'exports.main = () => 1')
+            const first = await deps.computeDeployHash(dir)
+            expect(await deps.computeDeployHash(dir)).toBe(first)
+            writeFileSync(path.join(dir, 'index.js'), 'exports.main = () => 2')
+            expect(await deps.computeDeployHash(dir)).not.toBe(first)
+        } finally {
+            rmSync(base, { recursive: true, force: true })
+        }
     })
 })

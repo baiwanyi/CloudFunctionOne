@@ -4,10 +4,13 @@
  * `pnpm run verify:bundle` 单独执行，也导出 verifyBundles() 供部署脚本复用同一套判据。
  * 关键约束：结构问题与依赖缺失一律判定失败并以非零码退出，不做警告放过；
  * 加载探针在临时目录执行，确保不被父级 node_modules 兜住而假阳性；
- * 严格模式要求 envId 已配置，CI 与本地自检可用 --allow-empty-env-id 放宽这一项。
+ * 严格模式要求 envId 已配置，CI 与本地自检可用 --allow-empty-env-id 放宽这一项；
+ * 可选 functionNames 将校验收敛到本次部署目标，避免无关函数重复整包复制与扫描；
+ * 各函数仍在独立临时目录与独立进程探针中校验，以受控并发执行并按原顺序输出。
  */
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -18,6 +21,7 @@ const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['
     ? path.resolve(process.env['CBF_ROOT'])
     : process.cwd()
 const distRoot = path.join(projectRoot, '.cloudbase')
+const verifyConcurrency = 4
 
 /** 允许随包存在的顶层条目：产物三件套 + 依赖目录 + Web 函数启动件 */
 const REQUIRED_FILES = ['index.js', 'package.json', 'cloudbaserc.json']
@@ -45,42 +49,58 @@ function readJson(filePath) {
     }
 }
 
-/** 在隔离临时目录中加载 index.js，验证它导出 main */
-function probeLoadable(deployDirectory) {
-    const tempDirectory = mkdtempSync(path.join(tmpdir(), 'cbf-fn-probe-'))
-    try {
-        cpSync(deployDirectory, tempDirectory, { recursive: true, dereference: true })
-        const probe = "const m = require('./index.js'); if (typeof m.main !== 'function') { console.error('main 不是函数'); process.exit(3) } console.log('exports=' + Object.keys(m).join(','))"
-        const result = spawnSync(process.execPath, ['-e', probe], {
-            cwd: tempDirectory,
-            encoding: 'utf8',
-            timeout: 60000,
+/** 异步执行 Node 子进程，返回退出码与输出 */
+function runNode(args, cwd, timeoutMs) {
+    return new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+        let stdout = ''
+        let stderr = ''
+        child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk })
+        child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
+        const timer = setTimeout(() => {
+            child.kill()
+            reject(new Error(`探针超时（${String(timeoutMs)}ms）`))
+        }, timeoutMs)
+        child.on('error', (error) => {
+            clearTimeout(timer)
+            reject(error)
         })
+        child.on('close', (status) => {
+            clearTimeout(timer)
+            resolve({ status, stdout, stderr })
+        })
+    })
+}
+
+/** 在隔离临时目录中加载 index.js，验证它导出 main */
+async function probeLoadable(deployDirectory) {
+    const tempDirectory = await mkdtemp(path.join(tmpdir(), 'cbf-fn-probe-'))
+    try {
+        await cp(deployDirectory, tempDirectory, { recursive: true, dereference: true })
+        const probe = "const m = require('./index.js'); if (typeof m.main !== 'function') { console.error('main 不是函数'); process.exit(3) } console.log('exports=' + Object.keys(m).join(','))"
+        const result = await runNode(['-e', probe], tempDirectory, 60000)
         if (result.status === 0) {
-            return { ok: true, detail: (result.stdout ?? '').trim() }
+            return { ok: true, detail: result.stdout.trim() }
         }
-        const stderr = (result.stderr ?? '').trim().split(/\r?\n/u).find((line) => line.length > 0) ?? '未知错误'
+        const stderr = result.stderr.trim().split(/\r?\n/u).find((line) => line.length > 0) ?? '未知错误'
         return { ok: false, detail: stderr }
     } finally {
-        rmSync(tempDirectory, { recursive: true, force: true })
+        await rm(tempDirectory, { recursive: true, force: true })
     }
 }
 
 /** 对 Web 入口做语法检查：server.js 加载即启动 HTTP 服务器，不能 require，只校验语法完整性 */
-function checkSyntax(filePath) {
-    const result = spawnSync(process.execPath, ['--check', filePath], {
-        encoding: 'utf8',
-        timeout: 30000,
-    })
+async function checkSyntax(filePath) {
+    const result = await runNode(['--check', filePath], undefined, 30000)
     if (result.status === 0) {
         return { ok: true, detail: '语法检查通过' }
     }
-    const stderr = (result.stderr ?? '').trim().split(/\r?\n/u).find((line) => line.length > 0) ?? '未知错误'
+    const stderr = result.stderr.trim().split(/\r?\n/u).find((line) => line.length > 0) ?? '未知错误'
     return { ok: false, detail: stderr }
 }
 
 /** 校验单个函数目录，返回逐项结果 */
-function verifyOne(functionName, options) {
+async function verifyOne(functionName, options) {
     const deployDirectory = path.join(distRoot, functionName)
     const checks = []
     const push = (name, passed, detail) => checks.push({ name, passed, detail })
@@ -159,10 +179,10 @@ function verifyOne(functionName, options) {
         push('外部依赖随包携带', true, '产物无外部依赖，无需 node_modules')
     }
 
-    const indexProbe = probeLoadable(deployDirectory)
+    const indexProbe = await probeLoadable(deployDirectory)
     push('隔离目录可加载', indexProbe.ok, indexProbe.detail)
     if (hasServerEntry) {
-        const serverSyntax = checkSyntax(path.join(deployDirectory, 'server.js'))
+        const serverSyntax = await checkSyntax(path.join(deployDirectory, 'server.js'))
         push('Web 入口语法完整', serverSyntax.ok, serverSyntax.detail)
     }
 
@@ -190,41 +210,52 @@ function measure(directory) {
  * 校验全部产物；返回是否存在失败项。
  * 供部署脚本在 spawn CLI 之前调用，避免把坏包推上云端。
  */
-export function verifyBundles(options = {}) {
-    const { allowEmptyEnvId = false, log = console.log } = options
+export async function verifyBundles(options = {}) {
+    const { allowEmptyEnvId = false, functionNames: requestedNames, log = console.log } = options
     if (!existsSync(distRoot)) {
         console.error('[verify] dist/ 不存在，请先执行 build')
         return { passed: false, failed: 1, functions: [] }
     }
-    const functionNames = readdirSync(distRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort()
+    const functionNames = requestedNames === undefined
+        ? readdirSync(distRoot, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name)
+            .sort()
+        : [...requestedNames].sort()
     if (functionNames.length === 0) {
         console.error('[verify] dist/ 下没有函数目录，请先执行 build')
         return { passed: false, failed: 1, functions: [] }
     }
 
+    const verified = new Array(functionNames.length)
+    let cursor = 0
+    const runWorker = async () => {
+        while (cursor < functionNames.length) {
+            const index = cursor
+            cursor += 1
+            const name = functionNames[index]
+            verified[index] = { name, checks: (await verifyOne(name, { allowEmptyEnvId })).checks }
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(verifyConcurrency, functionNames.length) }, () => runWorker()))
+
     let failed = 0
-    const functions = []
-    for (const functionName of functionNames) {
-        log(`\n[verify] ${functionName}`)
-        const { checks } = verifyOne(functionName, { allowEmptyEnvId })
-        functions.push({ name: functionName, checks })
-        for (const check of checks) {
+    for (const entry of verified) {
+        log(`\n[verify] ${entry.name}`)
+        for (const check of entry.checks) {
             log(`  ${check.passed ? '✔' : '✖'} ${check.name}：${check.detail}`)
         }
-        const localFailures = checks.filter((check) => !check.passed).length
+        const localFailures = entry.checks.filter((check) => !check.passed).length
         failed += localFailures
         log(`  ${localFailures === 0 ? '通过' : `失败 ${localFailures} 项`}`)
     }
     log(`\n[verify] 汇总：${functionNames.length} 个函数，失败 ${failed} 项`)
-    return { passed: failed === 0, failed, functions }
+    return { passed: failed === 0, failed, functions: verified }
 }
 
 /** 作为脚本直接执行时输出结果并设置退出码 */
 const isMainModule = process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url
 if (isMainModule) {
     const allowEmptyEnvId = process.argv.includes('--allow-empty-env-id')
-    process.exitCode = verifyBundles({ allowEmptyEnvId }).passed ? 0 : 1
+    process.exitCode = (await verifyBundles({ allowEmptyEnvId })).passed ? 0 : 1
 }
