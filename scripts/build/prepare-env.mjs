@@ -1,7 +1,8 @@
 /**
  * 环境准备脚本：首次运行时从 .env.example 创建 .env，空的主密钥自动生成，并按模板补齐缺失键。
  * 复用约定：只依赖 Node 内置模块，与 build-functions.mjs 同置于 scripts/；逐行改写 .env 保留注释与已有值。
- * 关键约束：.env 写入消费方项目根（CBF_ROOT 优先，否则 cwd），模板从包内 .env.example 读取；
+ * 关键约束：.env 写入消费方项目根（CBF_ROOT 优先，否则 cwd），补齐模板从包内 .env.example 读取，
+ * 废弃键判定合并消费方项目根 .env.example；
  * 仅在变量为空时写入，绝不覆盖已有配置；模板新增的键会补进旧 .env（否则构建期会残留
  * {{env.*}} 模板并被部署到云端）；密钥只进被 gitignore 的 .env，日志只提示「已生成」不输出取值；
  * 配置只来自 .env 与进程环境，不读取任何宿主（编辑器/IDE）设置。
@@ -62,7 +63,7 @@ function appendMissingKeys(lines, templateLines) {
     return added
 }
 
-/** 找出 .env 中已不在模板里的键：只提示不删除，避免误删仍在使用的自定义配置 */
+/** 找出 .env 中已不在框架模板与项目模板并集里的键：只提示不删除，避免误删消费方自定义配置 */
 function findObsoleteKeys(lines, templateLines) {
     const templateKeys = new Set()
     for (const templateLine of templateLines) {
@@ -95,7 +96,11 @@ if (!existsSync(envPath)) {
 
 const lines = readFileSync(envPath, 'utf8').split(/\r?\n/u)
 const templateLines = readFileSync(templatePath, 'utf8').split(/\r?\n/u)
-const obsoleteKeys = findObsoleteKeys(lines, templateLines)
+const projectTemplatePath = path.join(projectRoot, '.env.example')
+const obsoleteTemplateLines = existsSync(projectTemplatePath)
+    ? [...templateLines, ...readFileSync(projectTemplatePath, 'utf8').split(/\r?\n/u)]
+    : templateLines
+const obsoleteKeys = findObsoleteKeys(lines, obsoleteTemplateLines)
 const addedKeys = appendMissingKeys(lines, templateLines)
 const generatedKeys = []
 

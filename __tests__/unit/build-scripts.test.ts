@@ -1,14 +1,16 @@
 /**
- * 构建脚本纯函数测试：覆盖环境变量解析、模板展开、必填键校验与依赖可达性剪枝。
+ * 构建脚本测试：覆盖环境变量解析、模板展开、必填键校验、废弃键判定与依赖可达性剪枝。
  * 复用约定：被测模块是 scripts/build/lib 下的 ESM .mjs 纯函数，不读真实 .env、不调用 CLI；
  * 用 createRequire 加载避免 TS 对无声明 .mjs 的静态解析报错。
  * 关键约束：空串与纯空白必须视为未配置并保留模板，必填键任一为空即被 findMissingRequiredKeys 捕获；
  * 依赖剪枝只剔除无静态引用且无动态 require 的包，防止运行时缺包。
  */
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 type EnvConfig = {
@@ -280,6 +282,32 @@ describe('computeDeployHash', () => {
             expect(await deps.computeDeployHash(dir)).not.toBe(first)
         } finally {
             rmSync(base, { recursive: true, force: true })
+        }
+    })
+})
+
+describe('prepare-env 废弃键判定', () => {
+    const PREPARE_ENV_SCRIPT = fileURLToPath(new URL('../../scripts/build/prepare-env.mjs', import.meta.url))
+
+    it('合并消费方项目模板，不误报项目在用键，仍提示真正废弃键', () => {
+        const projectDir = mkdtempSync(path.join(tmpdir(), 'cbf-env-'))
+        try {
+            writeFileSync(path.join(projectDir, '.env.example'), 'AUTH_SESSION_KEY=\nVITE_PUBLISHABLE_KEY=\n')
+            writeFileSync(
+                path.join(projectDir, '.env'),
+                'CLOUDBASE_ENV_ID=test-env\nAUTH_SESSION_KEY=existing\nLEGACY_UNUSED_KEY=1\n',
+            )
+            const result = spawnSync(process.execPath, [PREPARE_ENV_SCRIPT], {
+                cwd: projectDir,
+                encoding: 'utf8',
+                env: { ...process.env, CBF_ROOT: projectDir },
+            })
+            expect(result.status).toBe(0)
+            expect(result.stderr).not.toContain('AUTH_SESSION_KEY')
+            expect(result.stderr).toContain('LEGACY_UNUSED_KEY')
+            expect(readFileSync(path.join(projectDir, '.env'), 'utf8')).not.toContain('VITE_PUBLISHABLE_KEY')
+        } finally {
+            rmSync(projectDir, { recursive: true, force: true })
         }
     })
 })
