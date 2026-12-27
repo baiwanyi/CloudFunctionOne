@@ -12,6 +12,7 @@ import { parseArgs, readFlag } from './lib/args.mjs'
 import { createContext, emit, logError } from './lib/context.mjs'
 import { CliError, EXIT } from './lib/errors.mjs'
 import { aiCommand } from './commands/ai.mjs'
+import { cloudrunCommand } from './commands/cloudrun.mjs'
 import { dev, invoke } from './commands/dev.mjs'
 import { build, check, deploy, verify } from './commands/pipeline.mjs'
 import { pgCommand } from './commands/pg.mjs'
@@ -33,6 +34,7 @@ const HELP = `cbf <命令> [选项]
   verify                       校验云函数与云托管产物结构、依赖与可加载性
   check                        规范门禁（目录 / 配置收口 / 包络 / 边界）
   deploy                       构建后部署变更的消费端云函数与 cloudruns 云托管服务（--all/--force/--only；需先 tcb login）
+  cloudrun build|verify|deploy 仅构建、校验或部署 cloudruns/* 云托管服务
   env list                     环境变量清单（只显示是否已填写）
   ai check                      AI 模型可用性预检（需 .env 管理面凭据）
   pg list|check                 PostgreSQL 迁移目录校验（默认 cloudbase/migrations）
@@ -69,6 +71,7 @@ const COMMANDS = {
     verify: { ...verify, usage: 'verify [--allow-empty-env-id]' },
     check: { ...check, usage: 'check' },
     deploy: { ...deploy, usage: 'deploy [--only <fn>] [--all] [--force] [--skip-build] [--skip-verify] [--dry-run]' },
+    cloudrun: cloudrunCommand,
     env: { ...env, usage: 'env list' },
     ai: { ...aiCommand, usage: 'ai check [--provider <name>] [--model <id>]' },
     pg: { ...pgCommand, usage: 'pg <list|check> [--dir <path>]' },
