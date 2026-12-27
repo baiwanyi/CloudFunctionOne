@@ -29,10 +29,10 @@ const HELP = `cbf <命令> [选项]
   smoke --device [--base <url>] [--group <g>] 线上冒烟：跑完整设备链路（签发→配对→会话→续期→吊销）
   sync [--list]                列出框架自带云函数（随包分发，无需复制到消费端）
   types                        生成端点契约（types/endpoints.json + endpoints.d.ts）
-  build                        准备 .env 并构建全部云函数产物
-  verify                       校验产物结构、依赖与可加载性
+  build                        准备 .env 并构建云函数与 cloudruns 云托管产物
+  verify                       校验云函数与云托管产物结构、依赖与可加载性
   check                        规范门禁（目录 / 配置收口 / 包络 / 边界）
-  deploy                       构建后部署变更的消费端云函数（--all/--force/--only；需先 tcb login）
+  deploy                       构建后部署变更的消费端云函数与 cloudruns 云托管服务（--all/--force/--only；需先 tcb login）
   env list                     环境变量清单（只显示是否已填写）
   ai check                      AI 模型可用性预检（需 .env 管理面凭据）
   pg list|check                 PostgreSQL 迁移目录校验（默认 cloudbase/migrations）

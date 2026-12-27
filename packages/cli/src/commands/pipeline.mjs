@@ -28,9 +28,13 @@ async function runBuild(ctx, only = null) {
         )
     }
     const moduleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'build', 'build-functions.mjs')).href
+    const cloudRunModuleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'build', 'build-cloudruns.mjs')).href
     const { buildAll } = await import(moduleUrl)
+    const { buildCloudRuns } = await import(cloudRunModuleUrl)
     try {
-        return await buildAll({ silent: ctx.json, only })
+        const result = await buildAll({ silent: ctx.json, only })
+        const cloudRuns = await buildCloudRuns({ silent: ctx.json, only })
+        return { ...result, cloudruns: cloudRuns.services }
     } catch (error) {
         throw new CliError(
             `构建失败：${error instanceof Error ? error.message : String(error)}`,
@@ -85,20 +89,30 @@ export const verify = {
     summary: '校验产物结构、依赖与可加载性',
     async run(ctx, { flags }) {
         const moduleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'build', 'verify-bundle.mjs')).href
+        const cloudRunModuleUrl = pathToFileURL(path.join(packageRoot, 'scripts', 'build', 'verify-cloudruns.mjs')).href
         const { verifyBundles } = await import(moduleUrl)
+        const { verifyCloudRuns } = await import(cloudRunModuleUrl)
+        const logLine = ctx.json ? silentLog : (line) => process.stdout.write(`${line}\n`)
         const result = await verifyBundles({
             allowEmptyEnvId: readFlag(flags, 'allow-empty-env-id'),
-            log: ctx.json ? silentLog : (line) => process.stdout.write(`${line}\n`),
+            log: logLine,
         })
-        if (!result.passed) {
+        const cloudRuns = verifyCloudRuns(logLine)
+        const combined = {
+            ...result,
+            passed: result.passed && cloudRuns.passed,
+            failed: result.failed + cloudRuns.failed,
+            cloudruns: cloudRuns,
+        }
+        if (!combined.passed) {
             throw new CliError(
-                `产物自检未通过：失败 ${String(result.failed)} 项`,
+                `产物自检未通过：失败 ${String(combined.failed)} 项`,
                 EXIT.BUILD,
                 'E_BUILD',
-                result,
+                combined,
             )
         }
-        emit(ctx, { command: 'verify', ok: true, exitCode: EXIT.OK, data: result })
+        emit(ctx, { command: 'verify', ok: true, exitCode: EXIT.OK, data: combined })
         log(ctx, '产物自检通过')
         return EXIT.OK
     },
@@ -164,11 +178,25 @@ export const deploy = {
                 stderr: result.stderr,
             })
         }
+        const cloudRunResult = runScript(ctx, 'scripts/deploy/deploy-cloudruns.mjs', [
+            ...(ctx.dryRun ? ['--dry-run'] : []),
+            ...(only === null ? [] : ['--only', only]),
+        ], { timeoutMs: DEPLOY_TIMEOUT_MS })
+        if (cloudRunResult.status !== EXIT.OK) {
+            throw new CliError('云托管部署失败：请查看上方输出', EXIT.FAILURE, 'E_DEPLOY', {
+                stdout: cloudRunResult.stdout,
+                stderr: cloudRunResult.stderr,
+            })
+        }
         emit(ctx, {
             command: 'deploy',
             ok: true,
             exitCode: EXIT.OK,
-            data: { stdout: result.stdout, stderr: result.stderr },
+            data: {
+                stdout: result.stdout,
+                stderr: result.stderr,
+                cloudruns: { stdout: cloudRunResult.stdout, stderr: cloudRunResult.stderr },
+            },
         })
         log(ctx, ctx.dryRun ? '部署预演完成（未上传任何文件）' : '部署完成')
         return EXIT.OK
