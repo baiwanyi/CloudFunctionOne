@@ -1,5 +1,5 @@
 /**
- * 云托管部署脚本：读取 .cloudbase-cloudrun/manifest.json，逐个调用 tcb cloudrun deploy 发布新版本。
+ * 云托管部署脚本：读取 .cloudbase/cloudruns/manifest.json，逐个调用 tcb cloudrun deploy 发布新版本。
  * 复用约定：tcb CLI 定位、超时与静默缓冲与 deploy-functions.mjs 同构；--dry-run 只打印命令不执行云端调用。
  * 关键约束：服务名与端口来自构建产物清单，环境 ID 来自 .env 的 CLOUDBASE_ENV_ID（可用 --env-id 覆盖）；
  * 未找到产物清单时直接报错，不做静默降级；部署前须完成 tcb login。
@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url)
 const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['CBF_ROOT'].length > 0
     ? path.resolve(process.env['CBF_ROOT'])
     : process.cwd()
-const manifestPath = path.join(projectRoot, '.cloudbase-cloudrun', 'manifest.json')
+const manifestPath = path.join(projectRoot, '.cloudbase', 'cloudruns', 'manifest.json')
 const cliTimeoutMs = 300000
 
 /** 定位 tcb CLI：优先项目本地依赖，回退全局安装（Windows 下不走 .cmd shim） */
@@ -80,7 +80,7 @@ function parseFlags(argv) {
 async function main() {
     const flags = parseFlags(process.argv.slice(2))
     if (!existsSync(manifestPath)) {
-        throw new Error('[cloudrun] 未找到 .cloudbase-cloudrun/manifest.json，请先执行 cbf build')
+        throw new Error('[cloudrun] 未找到 .cloudbase/cloudruns/manifest.json，请先执行 cbf build')
     }
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
     const services = Array.isArray(manifest.services) ? manifest.services : []

@@ -218,7 +218,7 @@ export async function verifyBundles(options = {}) {
     }
     const functionNames = requestedNames === undefined
         ? readdirSync(distRoot, { withFileTypes: true })
-            .filter((entry) => entry.isDirectory())
+            .filter((entry) => entry.isDirectory() && entry.name !== 'cloudruns')
             .map((entry) => entry.name)
             .sort()
         : [...requestedNames].sort()

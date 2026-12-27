@@ -3,7 +3,7 @@
  * 用 esbuild 产出 Node 24 ESM 单文件，并生成容器部署所需的 Dockerfile 与最小 package.json。
  *
  * 复用约定：依赖 esbuild 与产物打包口径与 build-functions.mjs 一致；产物落在
- * .cloudbase-cloudrun/<name>/，清单写入 .cloudbase-cloudrun/manifest.json，供 verify 与 deploy 复用。
+ * .cloudbase/cloudruns/<name>/，清单写入 .cloudbase/cloudruns/manifest.json，供 verify 与 deploy 复用。
  * 关键约束：服务名取目录名且唯一；@cloudbase/js-sdk 保持 external，由容器依赖承载；
  * 传入 only 时只重建目标服务，保留其余产物与清单；容器端口由平台注入的 PORT 决定，默认 3000。
  */
@@ -17,7 +17,7 @@ const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['
     ? path.resolve(process.env['CBF_ROOT'])
     : process.cwd()
 const sourceRoot = path.join(projectRoot, 'cloudruns')
-const distRoot = path.join(projectRoot, '.cloudbase-cloudrun')
+const distRoot = path.join(projectRoot, '.cloudbase', 'cloudruns')
 const manifestPath = path.join(distRoot, 'manifest.json')
 
 const DOCKERFILE = `FROM node:24-alpine

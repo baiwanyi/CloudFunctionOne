@@ -1,6 +1,6 @@
 /**
  * 云托管产物自检：校验服务产物三件套、清单一致性与 server.js 语法。
- * 复用约定：读取 build-cloudruns.mjs 生成的 .cloudbase-cloudrun/manifest.json，与 verify-bundle.mjs 同级职责。
+ * 复用约定：读取 build-cloudruns.mjs 生成的 .cloudbase/cloudruns/manifest.json，与 verify-bundle.mjs 同级职责。
  * 关键约束：不执行业务代码、不监听端口；任一服务缺失或语法错误即判定自检失败。
  */
 import { spawnSync } from 'node:child_process'
@@ -12,7 +12,7 @@ const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['
     : process.cwd()
 /** 校验云托管产物，返回汇总结果；可显式指定工程根以便测试隔离 */
 export function verifyCloudRuns(log = () => undefined, root = projectRoot) {
-    const manifest = path.join(root, '.cloudbase-cloudrun', 'manifest.json')
+    const manifest = path.join(root, '.cloudbase', 'cloudruns', 'manifest.json')
     if (!existsSync(manifest)) return { passed: true, total: 0, failed: 0, services: [] }
     const parsed = JSON.parse(readFileSync(manifest, 'utf8'))
     const services = Array.isArray(parsed.services) ? parsed.services : []

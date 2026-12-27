@@ -64,11 +64,11 @@ describe('cloudruns 产物自检', () => {
 
     it('清单中服务缺少产物三件套时判定失败', () => {
         const root = createTempRoot()
-        const dir = path.join(root, '.cloudbase-cloudrun', 'display-ws')
+        const dir = path.join(root, '.cloudbase/cloudruns', 'display-ws')
         mkdirSync(dir, { recursive: true })
         writeFileSync(
-            path.join(root, '.cloudbase-cloudrun', 'manifest.json'),
-            JSON.stringify({ services: [{ name: 'display-ws', dir: '.cloudbase-cloudrun/display-ws', port: 3000 }] }),
+            path.join(root, '.cloudbase/cloudruns', 'manifest.json'),
+            JSON.stringify({ services: [{ name: 'display-ws', dir: '.cloudbase/cloudruns/display-ws', port: 3000 }] }),
             'utf8',
         )
         expect(verifyModule.verifyCloudRuns(undefined, root)).toMatchObject({
