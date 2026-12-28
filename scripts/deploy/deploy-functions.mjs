@@ -414,7 +414,7 @@ export function resolveDeployTargets({ functions, availableNames }, { only, all 
     } else if (all) {
         selected = availableNames
     } else {
-        const consumer = functions.filter((item) => item.source === 'consumer').map((item) => item.name)
+        const consumer = functions.filter((item) => item.source !== 'framework').map((item) => item.name)
         selected = consumer.length > 0 ? consumer : availableNames
     }
     const selectedSet = new Set(selected)

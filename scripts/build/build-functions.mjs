@@ -1,5 +1,5 @@
 /**
- * CloudBase 云函数统一构建脚本：遍历 cloudfunctions/* 下含 index.ts 的函数，
+ * CloudBase 云函数统一构建脚本：遍历框架包、基座与业务函数根下含 index.ts 的函数，
  * 用 esbuild 产出 Node 24 CJS 单文件，并按「自包含」模式生成独立部署目录。
  *
  * 布局：.cloudbase/<fn>/index.js + package.json + cloudbaserc.json + node_modules/（仅外部依赖函数）。
@@ -10,9 +10,10 @@
  * 复用约定：依赖闭包、目录治理与环境解析分别落在 scripts/build/lib/ 下，
  * 本文件只保留「扫描函数 → 构建 → 写配置」主流程，便于单测与复用。
  * 关键约束：包内函数按 .env 的 CLOUDBASE_FUNCTIONS 白名单选择（required 始终构建），
- * 消费端 cloudfunctions/ 自建函数全部参与，与包内同名即报错；
+ * 消费端函数按基座根（projectRoot/cloudbaseone/cloudfunctions）与业务根（projectRoot/cloudfunctions）双目录扫描，
+ * 基座仓自身与旧布局回落根 cloudfunctions/，与包内或双根之间同名即报错；
  * 当框架包与消费端指向同一目录（本仓库自构建）时只按框架包处理，避免同一批目录被判为同名冲突；
- * 构建结果标注每个函数的 framework/consumer 来源并写入 .cloudbase/manifest.json，供 deploy 选择默认部署目标；
+ * 构建结果标注每个函数的 framework/base/business 来源并写入 .cloudbase/manifest.json，供 deploy 选择默认部署目标；
  * 传入 only 时走增量构建：只重建目标函数目录，保留其余产物与来源记录，根 cloudbaserc.json 仍覆盖全部可构建函数；
  * 独立产物目录以并发度 3 构建，共享依赖缓存按目录串行初始化一次后并发硬链接复用；
  * 产物统一落在消费端 .cloudbase/；
@@ -41,6 +42,7 @@ import {
     loadEnvFile,
 } from './lib/env-config.mjs'
 import { loadFunctionConfig } from './lib/function-config.mjs'
+import { collectConsumerFunctions } from './lib/function-roots.mjs'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 /** Web 函数启动实现：直接指向框架自身源码，不依赖消费仓的本地相对路径转发 */
@@ -49,7 +51,6 @@ const projectRoot = typeof process.env['CBF_ROOT'] === 'string' && process.env['
     ? path.resolve(process.env['CBF_ROOT'])
     : process.cwd()
 const functionsRoot = path.join(packageRoot, 'cloudfunctions')
-const consumerFunctionsRoot = path.join(projectRoot, 'cloudfunctions')
 const distRoot = path.join(projectRoot, '.cloudbase')
 const configPath = path.join(distRoot, 'cloudbaserc.json')
 
@@ -109,17 +110,25 @@ function collectFunctionDirs(root) {
 }
 
 const frameworkFunctions = collectFunctionDirs(functionsRoot)
-// 本仓库自构建时两个根指向同一目录：只收一次，否则每个函数都会被判为「框架包与消费端同名」
-const isFunctionsRootShared = path.resolve(consumerFunctionsRoot) === path.resolve(functionsRoot)
-const consumerFunctions = isFunctionsRootShared ? [] : collectFunctionDirs(consumerFunctionsRoot)
+// 框架包自身函数根不参与消费端扫描，避免本仓库自构建时同名目录被判为冲突
+const consumerFunctions = collectConsumerFunctions(projectRoot, [functionsRoot])
 
-/** 同名冲突直接中止，避免包内与消费端产物互相覆盖 */
+/** 同名冲突直接中止，避免框架、基座与业务产物互相覆盖 */
 const frameworkNames = new Set(frameworkFunctions.map((item) => item.name))
 const conflicts = consumerFunctions
     .map((item) => item.name)
     .filter((name) => frameworkNames.has(name))
 if (conflicts.length > 0) {
-    throw new Error(`[build] 函数名冲突：${conflicts.join('、')} 同时存在于框架包与消费端 cloudfunctions/，请改名后重试`)
+    throw new Error(`[build] 函数名冲突：${conflicts.join('、')} 同时存在于框架包与消费端函数目录，请改名后重试`)
+}
+const consumerNames = new Set()
+const duplicateConsumerNames = new Set()
+for (const item of consumerFunctions) {
+    if (consumerNames.has(item.name)) duplicateConsumerNames.add(item.name)
+    consumerNames.add(item.name)
+}
+if (duplicateConsumerNames.size > 0) {
+    throw new Error(`[build] 函数名冲突：${[...duplicateConsumerNames].join('、')} 同时存在于基座与业务函数目录，请改名后重试`)
 }
 
 /** required 始终构建；optional 必须在 CLOUDBASE_FUNCTIONS 白名单中 */
@@ -140,7 +149,7 @@ const frameworkSelected = frameworkFunctions.filter((item) => {
 const functionDirs = [...frameworkSelected, ...consumerFunctions].map((item) => item.dir)
 
 if (functionDirs.length === 0) {
-    throw new Error('未找到可构建的函数：框架包应至少含 required 函数，消费端可在 cloudfunctions/ 自建函数')
+    throw new Error('未找到可构建的函数：框架包应至少含 required 函数，消费端可在基座或业务 cloudfunctions/ 中新建函数')
 }
 
 const functionNames = functionDirs.map((dir) => path.basename(dir))
@@ -148,7 +157,7 @@ const functionConfigs = new Map(functionNames.map((name) => [name, allFunctionCo
 const functionDirByName = new Map(functionDirs.map((dir) => [path.basename(dir), dir]))
 const functionSources = new Map([
     ...frameworkSelected.map((item) => [item.name, 'framework']),
-    ...consumerFunctions.map((item) => [item.name, 'consumer']),
+    ...consumerFunctions.map((item) => [item.name, item.source]),
 ])
 const manifestPath = path.join(distRoot, 'manifest.json')
 const buildNames = only === null ? functionNames : [...new Set(only)]

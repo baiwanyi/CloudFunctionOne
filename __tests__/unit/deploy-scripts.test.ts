@@ -37,8 +37,8 @@ function prepareFixtures(): void {
     writeFileSync(path.join(distRoot, 'manifest.json'), JSON.stringify({
         functions: [
             { name: 'health', source: 'framework' },
-            { name: 'auth', source: 'consumer' },
-            { name: 'content', source: 'consumer' },
+            { name: 'auth', source: 'base' },
+            { name: 'content', source: 'business' },
         ],
     }))
     for (const name of ['health', 'auth', 'content']) {
