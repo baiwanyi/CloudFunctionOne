@@ -50,6 +50,17 @@ export default defineConfig([
             'import-x/resolver-next': [createTypeScriptImportResolver({ project: 'tsconfig.json' })],
         },
         rules: {
+            // ── 代码风格 ──
+            indent: ['error', 4],
+            quotes: ['error', 'single'],
+            semi: ['error', 'never'],
+            'no-tabs': 'error',
+            // ── 安全规则（核心 JS 内置规则） ──
+            'no-eval': 'error',
+            'no-implied-eval': 'error',
+            'no-new-func': 'error',
+            'no-script-url': 'error',
+            // ── eslint-plugin-import-x 规则 ──
             ...importX.flatConfigs.recommended.rules,
             ...importX.flatConfigs.typescript.rules,
             'import-x/first': 'error',
@@ -58,7 +69,14 @@ export default defineConfig([
             'import-x/order': [
                 'error',
                 {
-                    groups: ['builtin', 'external', 'internal', 'sibling', 'index', 'type'],
+                    groups: [
+                        'builtin', // 1. 核心库 (node 内置)
+                        'external', // 2. 第三方依赖 (npm 包)
+                        'internal', // 3. 绝对路径导入
+                        'sibling', // 4. 同级相对路径 (./)
+                        'index', // 5. 索引文件
+                        'type', // 6. 类型导入
+                    ],
                     'newlines-between': 'never',
                     alphabetize: { order: 'asc', caseInsensitive: true },
                     distinctGroup: false,
@@ -74,6 +92,12 @@ export default defineConfig([
                     format: ['camelCase', 'PascalCase'],
                     leadingUnderscore: 'allow',
                     trailingUnderscore: 'allow',
+                },
+                {
+                    selector: 'variable',
+                    format: ['camelCase', 'PascalCase', 'UPPER_CASE'],
+                    types: ['boolean'],
+                    modifiers: ['unused'],
                 },
                 {
                     selector: 'variable',
@@ -95,6 +119,10 @@ export default defineConfig([
                     custom: { regex: '^I[A-Z]', match: false },
                 },
                 {
+                    selector: 'enumMember',
+                    format: ['UPPER_CASE'],
+                },
+                {
                     selector: 'function',
                     format: ['camelCase', 'PascalCase'],
                 },
@@ -113,7 +141,50 @@ export default defineConfig([
                     filter: { regex: '^_id$', match: true },
                     format: null,
                 },
+                {
+                    // 命令注册名（如 content:update）按惯例用冒号分段，属对外契约而非代码内部命名
+                    selector: 'objectLiteralMethod',
+                    format: null,
+                    filter: { regex: '^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$', match: true },
+                },
+                {
+                    selector: 'typeProperty',
+                    format: null,
+                    filter: { regex: '^[a-z][a-z0-9_]*(:[a-z][a-z0-9_.-]*)+$', match: true },
+                },
             ],
+            '@typescript-eslint/no-unused-vars': [
+                'error',
+                {
+                    argsIgnorePattern: '^_',
+                    varsIgnorePattern: '^_',
+                    caughtErrorsIgnorePattern: '^_',
+                    destructuredArrayIgnorePattern: '^_',
+                    ignoreRestSiblings: true,
+                },
+            ],
+        },
+    },
+    {
+        files: ['**/*.mjs'],
+        rules: {
+            // ── 代码风格 ──
+            indent: ['error', 4],
+            quotes: ['error', 'single'],
+            semi: ['error', 'never'],
+            'no-tabs': 'error',
+            // ── 安全规则（核心 JS 内置规则） ──
+            'no-eval': 'error',
+            'no-implied-eval': 'error',
+            'no-new-func': 'error',
+            'no-script-url': 'error',
+        },
+    },
+    {
+        // 声明文件中的类型属性可能直接映射外部接口或生成产物（含冒号、连字符），放宽命名约束
+        files: ['**/*.d.ts'],
+        rules: {
+            '@typescript-eslint/naming-convention': ['error', { selector: 'typeProperty', format: null }],
         },
     },
     {
