@@ -108,7 +108,9 @@ function readManifestAssets(functionName) {
         const entry = Array.isArray(manifest.functions)
             ? manifest.functions.find((item) => item.name === functionName)
             : undefined
-        return Array.isArray(entry?.assets) ? entry.assets.filter((name) => typeof name === 'string') : []
+        return Array.isArray(entry?.assets)
+            ? entry.assets.filter((name) => typeof name === 'string')
+            : []
     } catch {
         return []
     }
@@ -119,7 +121,11 @@ async function verifyOne(functionName, options) {
     const deployDirectory = path.join(distRoot, functionName)
     const checks = []
     const push = (name, passed, detail) => checks.push({ name, passed, detail })
-    const allowedTopLevel = new Set([...ALLOWED_TOP_LEVEL, ...readManifestAssets(functionName)])
+    // 资产声明可能是嵌套路径（如 public/templates），顶层白名单按首段放行
+    const allowedTopLevel = new Set([
+        ...ALLOWED_TOP_LEVEL,
+        ...readManifestAssets(functionName).map((asset) => asset.split('/')[0] ?? asset),
+    ])
 
     const missing = REQUIRED_FILES.filter((file) => !existsSync(path.join(deployDirectory, file)))
     push('产物三件套', missing.length === 0, missing.length === 0 ? 'index.js / package.json / cloudbaserc.json 齐全' : `缺失：${missing.join('、')}`)

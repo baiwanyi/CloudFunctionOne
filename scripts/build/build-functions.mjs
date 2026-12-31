@@ -289,14 +289,16 @@ const buildOne = async (functionName) => {
         serverGzip = measureGzip(serverBundlePath)
     }
 
-    // 声明的资产目录随产物部署：相对项目根整体拷贝到产物同名顶层目录，运行时经 process.cwd() 直读
+    // 声明的资产目录随产物部署：相对项目根整体拷贝到产物同名相对路径（支持嵌套目录），运行时经 process.cwd() 直读
     const assetDirs = functionConfig.assets ?? []
     for (const assetDir of assetDirs) {
         const assetSource = path.join(projectRoot, assetDir)
         if (!existsSync(assetSource)) {
             throw new Error(`[build] ${functionName}/ 声明的资产目录不存在：${assetDir}`)
         }
-        cpSync(assetSource, path.join(deployDir, assetDir), { recursive: true })
+        const assetTarget = path.join(deployDir, assetDir)
+        mkdirSync(path.dirname(assetTarget), { recursive: true })
+        cpSync(assetSource, assetTarget, { recursive: true })
     }
 
     // 依赖随包上传：只注入产物里真正 require 到的外部包，health 这类无外部依赖的函数保持轻量
