@@ -40,6 +40,11 @@ export interface FunctionConfig {
      * 缺省按 `optional` 处理，避免新增函数被强制同步。
      */
     readonly sync?: 'required' | 'optional'
+    /**
+     * 随产物部署的资产目录：相对项目根的目录名，构建时整体拷贝到产物同名顶层目录；
+     * 运行时以 `process.cwd()` 下同名相对路径直接读取，不参与打包与依赖分析。
+     */
+    readonly assets?: readonly string[]
 }
 
 /**

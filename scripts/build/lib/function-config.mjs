@@ -188,6 +188,17 @@ function validate(config, functionName) {
         problems.push("sync 只能是 'required' 或 'optional'")
     }
 
+    // 资产目录：相对项目根的目录名，禁止绝对路径与越界段；拷贝到产物同名顶层目录
+    const rawAssets = config.assets ?? []
+    const assetsInvalid = !Array.isArray(rawAssets)
+        || rawAssets.some((item) => typeof item !== 'string' || item.trim() === ''
+            || path.isAbsolute(item) || item.startsWith('..') || item.includes(`..${path.sep}`)
+            || item.includes('\\') || item !== path.normalize(item).replaceAll(path.sep, '/'))
+    if (assetsInvalid) {
+        problems.push('assets 必须是相对项目根的目录名数组（不得为绝对路径或越界）')
+    }
+    const assets = Array.isArray(rawAssets) ? [...rawAssets] : []
+
     if (problems.length > 0) {
         throw new Error(`[build] ${functionName}/function.config.ts 校验失败：\n- ${problems.join('\n- ')}`)
     }
@@ -202,6 +213,7 @@ function validate(config, functionName) {
         envKeys: envKeyCheck.keys,
         optionalEnvKeys: optionalKeyCheck.keys,
         sync,
+        assets,
         /// 是否为 Web（HTTP 直连）函数：存在 http 触发即需要生成的 server 入口与启动脚本
         isWeb: httpTrigger !== undefined,
         /// 网关路径：取第一个 http 触发的 path

@@ -99,11 +99,27 @@ async function checkSyntax(filePath) {
     return { ok: false, detail: stderr }
 }
 
+/** 读取函数在构建清单中声明的资产目录（缺失或旧清单返回空数组） */
+function readManifestAssets(functionName) {
+    const manifestPath = path.join(distRoot, 'manifest.json')
+    if (!existsSync(manifestPath)) return []
+    try {
+        const manifest = readJson(manifestPath)
+        const entry = Array.isArray(manifest.functions)
+            ? manifest.functions.find((item) => item.name === functionName)
+            : undefined
+        return Array.isArray(entry?.assets) ? entry.assets.filter((name) => typeof name === 'string') : []
+    } catch {
+        return []
+    }
+}
+
 /** 校验单个函数目录，返回逐项结果 */
 async function verifyOne(functionName, options) {
     const deployDirectory = path.join(distRoot, functionName)
     const checks = []
     const push = (name, passed, detail) => checks.push({ name, passed, detail })
+    const allowedTopLevel = new Set([...ALLOWED_TOP_LEVEL, ...readManifestAssets(functionName)])
 
     const missing = REQUIRED_FILES.filter((file) => !existsSync(path.join(deployDirectory, file)))
     push('产物三件套', missing.length === 0, missing.length === 0 ? 'index.js / package.json / cloudbaserc.json 齐全' : `缺失：${missing.join('、')}`)
@@ -112,13 +128,12 @@ async function verifyOne(functionName, options) {
     }
 
     const topLevel = readdirSync(deployDirectory, { withFileTypes: true }).map((entry) => entry.name)
-    const unexpected = topLevel.filter((name) => !ALLOWED_TOP_LEVEL.has(name))
+    const unexpected = topLevel.filter((name) => !allowedTopLevel.has(name))
     push('顶层结构', unexpected.length === 0, unexpected.length === 0 ? `仅含 ${topLevel.join(' / ')}` : `多余条目：${unexpected.join('、')}`)
 
     const bundleText = readFileSync(path.join(deployDirectory, 'index.js'), 'utf8')
     const strayArtifacts = listFiles(deployDirectory)
-        .filter((file) => !file.split(path.sep).includes('node_modules'))
-        .filter((file) => ALLOWED_TOP_LEVEL.has(file) === false)
+        .filter((file) => !allowedTopLevel.has(file.split(path.sep)[0] ?? ''))
     push('无源码与 sourcemap 残留', strayArtifacts.length === 0, strayArtifacts.length === 0 ? '未发现多余文件' : `发现：${strayArtifacts.join('、')}`)
 
     const hasServerEntry = existsSync(path.join(deployDirectory, 'server.js'))

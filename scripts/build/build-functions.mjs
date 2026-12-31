@@ -24,7 +24,7 @@
  * （CLI 3.9.5 经该字段部署会触发平台保留环境变量校验），真实密钥只在 .env 与产物中，不进版本库。
  */
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -289,6 +289,16 @@ const buildOne = async (functionName) => {
         serverGzip = measureGzip(serverBundlePath)
     }
 
+    // 声明的资产目录随产物部署：相对项目根整体拷贝到产物同名顶层目录，运行时经 process.cwd() 直读
+    const assetDirs = functionConfig.assets ?? []
+    for (const assetDir of assetDirs) {
+        const assetSource = path.join(projectRoot, assetDir)
+        if (!existsSync(assetSource)) {
+            throw new Error(`[build] ${functionName}/ 声明的资产目录不存在：${assetDir}`)
+        }
+        cpSync(assetSource, path.join(deployDir, assetDir), { recursive: true })
+    }
+
     // 依赖随包上传：只注入产物里真正 require 到的外部包，health 这类无外部依赖的函数保持轻量
     const bundleText = [bundlePath, serverBundlePath]
         .filter((file) => existsSync(file))
@@ -340,6 +350,7 @@ const buildOne = async (functionName) => {
         name: functionName,
         source: functionSources.get(functionName),
         hash: await computeDeployHash(deployDir),
+        assets: assetDirs,
         indexBytes: indexGzip.rawBytes,
         indexGzipBytes: indexGzip.gzBytes,
         serverBytes: serverGzip === null ? null : serverGzip.rawBytes,
@@ -364,6 +375,7 @@ for (const item of built) {
         name: item.name,
         source: item.source,
         hash: item.hash,
+        assets: item.assets,
         indexBytes: item.indexBytes,
         indexGzipBytes: item.indexGzipBytes,
         serverBytes: item.serverBytes,
@@ -388,13 +400,15 @@ log(`[build] cloudbaserc.json 已生成，包含 ${functionNames.length} 个函�
 const existingSources = isIncremental ? JSON.parse(readFileSync(manifestPath, 'utf8')).functions : []
 const sourcesByName = new Map(existingSources.map((item) => [item.name, item.source]))
 const hashesByName = new Map(existingSources.map((item) => [item.name, item.hash]))
+const assetsByName = new Map(existingSources.map((item) => [item.name, item.assets ?? []]))
 for (const item of builtFunctions) {
     sourcesByName.set(item.name, item.source)
     hashesByName.set(item.name, item.hash)
+    assetsByName.set(item.name, item.assets)
 }
 const manifestFunctions = functionNames
     .filter((name) => sourcesByName.has(name))
-    .map((name) => ({ name, source: sourcesByName.get(name), hash: hashesByName.get(name) ?? '' }))
+    .map((name) => ({ name, source: sourcesByName.get(name), hash: hashesByName.get(name) ?? '', assets: assetsByName.get(name) ?? [] }))
 writeFileSync(manifestPath, `${JSON.stringify({ functions: manifestFunctions }, null, 4)}\n`, 'utf8')
 
 return {
